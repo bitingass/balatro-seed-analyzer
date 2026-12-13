@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Run in WSL. WPF needs the Windows .NET Framework compiler and reference assemblies.
+set -euo pipefail
+cd -- "$(dirname -- "$0")/.."
+framework=/mnt/c/Windows/Microsoft.NET/Framework64/v4.0.30319
+if [[ ! -f "$framework/csc.exe" || ! -f "$framework/WPF/PresentationFramework.dll" ]]; then
+    echo "找不到 Windows .NET Framework 4.x 编译器或 WPF，请检查 WSL 的 /mnt/c 挂载。" >&2
+    exit 1
+fi
+
+stage=$(mktemp -d .build-XXXXXXXX)
+cleanup() {
+    rm -f -- "$stage/BalatroAssistant.exe" "$stage/DesktopTests.exe"
+    rmdir -- "$stage"
+}
+trap cleanup EXIT
+compile() {
+    "$framework/csc.exe" /nologo /utf8output /codepage:65001 /optimize+ "$@" </dev/null
+}
+references=()
+for lib in WindowsBase PresentationFramework PresentationCore; do
+    references+=("/reference:$(wslpath -w "$framework/WPF/$lib.dll")")
+done
+
+compile /target:winexe "/out:$stage\BalatroAssistant.exe" \
+    /reference:System.Web.Extensions.dll /reference:System.Xaml.dll \
+    "${references[@]}" '/resource:data\gamedata.json,gamedata.json' \
+    'desktop\Program.cs' 'desktop\MainWindow.cs' 'desktop\BalatroEngine.cs' 'desktop\DrawPredictor.cs'
+compile /target:exe "/out:$stage\DesktopTests.exe" \
+    "/reference:$stage\BalatroAssistant.exe" 'tests\DesktopTests.cs'
+chmod +x "$stage/"*.exe
+"./$stage/DesktopTests.exe" </dev/null
+mv -f -- "$stage/BalatroAssistant.exe" BalatroAssistant.exe
+echo "已生成 $PWD/BalatroAssistant.exe"

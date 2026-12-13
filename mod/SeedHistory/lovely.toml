@@ -1,0 +1,649 @@
+[manifest]
+version = "1.3.1"
+dump_lua = true
+priority = 0
+
+# 1. 在 game.lua 注入全局种子历史日志与实时牌局状态导出函数
+[[patches]]
+[patches.pattern]
+target = "game.lua"
+pattern = "Game = Object:extend()"
+position = "before"
+match_indent = true
+payload = '''
+local _balatro_live_timer = 0
+local _balatro_last_fp = ""
+local _balatro_last_quick_sig = ""
+local _balatro_empty_array = {}
+
+-- Fast zero-table-allocation hash helpers so idle 0.35s ticks create no Lua GC churn.
+local function _balatro_str_hash(s)
+    if not s then return 0 end
+    local h = #s
+    for i = 1, #s do
+        h = (h * 33 + string.byte(s, i)) % 2147483647
+    end
+    return h
+end
+
+local function _balatro_card_ed_code(ed)
+    if not ed then return 0 end
+    if ed.negative then return 4 end
+    if ed.polychrome then return 3 end
+    if ed.holo then return 2 end
+    if ed.foil then return 1 end
+    return 0
+end
+
+local function _balatro_area_hash(area)
+    if not area or not area.cards then return 0 end
+    local cards = area.cards
+    local h = #cards
+    for i = 1, #cards do
+        local c = cards[i]
+        local key = (c.config and c.config.center and c.config.center.key)
+            or (c.save_fields and c.save_fields.center) or ""
+        local flags = _balatro_card_ed_code(c.edition)
+            + (c.debuff and 8 or 0)
+            + ((c.ability and c.ability.eternal) and 16 or 0)
+            + ((c.ability and c.ability.perishable) and 32 or 0)
+            + ((c.ability and c.ability.rental) and 64 or 0)
+        local ckey = (c.config and c.config.card_key) or (c.save_fields and c.save_fields.card) or ""
+        h = (h * 131 + i * 17 + _balatro_str_hash(key) + flags * 257 + _balatro_str_hash(c.seal) * 13 + _balatro_str_hash(ckey) * 7) % 2147483647
+    end
+    return h
+end
+
+local function _balatro_order_hash(area, is_hand)
+    if not area or not area.cards then return 0 end
+    local cards = area.cards
+    local h = #cards
+    for i = 1, #cards do
+        local c = cards[i]
+        local sid = c.sort_id or i
+        local fl = 0
+        if is_hand then
+            if c.facing == "back" then fl = fl + 1 end
+            if c.ability and c.ability.forced_selection then fl = fl + 2 end
+        end
+        h = (h * 131 + sid * 31 + fl * 7) % 2147483647
+    end
+    return h
+end
+
+local function _balatro_compute_quick_sig(game, seed)
+    local pr_sum, pr_wsum, pr_cnt = 0, 0, 0
+    for k, v in pairs(game.pseudorandom) do
+        if type(v) == "number" then
+            pr_cnt = pr_cnt + 1
+            pr_sum = pr_sum + v
+            pr_wsum = pr_wsum + v * ((_balatro_str_hash(tostring(k)) % 997) + 1)
+        end
+    end
+
+    local uj_h, uj_cnt = 0, 0
+    for k, v in pairs(game.used_jokers or {}) do
+        if v then uj_cnt = uj_cnt + 1; uj_h = (uj_h + _balatro_str_hash(tostring(k))) % 2147483647 end
+    end
+
+    local uv_h, uv_cnt = 0, 0
+    for k, v in pairs(game.used_vouchers or {}) do
+        if v then uv_cnt = uv_cnt + 1; uv_h = (uv_h + _balatro_str_hash(tostring(k))) % 2147483647 end
+    end
+
+    local pf_h, pf_cnt = 0, 0
+    for k, v in pairs(game.pool_flags or {}) do
+        if v then pf_cnt = pf_cnt + 1; pf_h = (pf_h + _balatro_str_hash(tostring(k))) % 2147483647 end
+    end
+
+    local bu_h = 0
+    for k, v in pairs(game.bosses_used or {}) do
+        if type(v) == "number" and v > 0 then
+            bu_h = (bu_h + _balatro_str_hash(tostring(k)) * (v + 3)) % 2147483647
+        end
+    end
+
+    local hp_h = 0
+    for k, v in pairs(game.hands or {}) do
+        if type(v) == "table" and (v.played or 0) > 0 then
+            hp_h = (hp_h + _balatro_str_hash(tostring(k)) * (v.played + 5)) % 2147483647
+        end
+    end
+
+    local qt_h = 0
+    for i, t in ipairs(game.tags or {}) do
+        if not t.triggered then
+            qt_h = (qt_h * 131 + i * 19 + _balatro_str_hash(t.key or t.name or "")) % 2147483647
+        end
+    end
+
+    local pc_h, pc_cnt = 0, 0
+    if G.playing_cards then
+        pc_cnt = #G.playing_cards
+        for i = 1, pc_cnt do
+            local c = G.playing_cards[i]
+            local sid = c.sort_id or -i
+            local id = (c.base and c.base.id) or 14
+            local sb = (c.base and c.base.suit and string.byte(c.base.suit, 1)) or 83
+            local cen = (c.config and c.config.center and c.config.center.key) or "c_base"
+            local fl = _balatro_card_ed_code(c.edition)
+                + (c.debuff and 8 or 0)
+                + ((c.ability and c.ability.played_this_ante) and 16 or 0)
+                + ((c.ability and c.ability.discarded) and 32 or 0)
+            pc_h = (pc_h * 131 + sid * 17 + id * 31 + sb * 7 + _balatro_str_hash(cen) + _balatro_str_hash(c.seal) * 11 + fl * 41) % 2147483647
+        end
+    end
+
+    local rr = game.round_resets or {}
+    local cr = game.current_round or {}
+    local bs = rr.blind_states or {}
+    local bc = rr.blind_choices or {}
+    local bt = rr.blind_tags or {}
+    local up_h = 0
+    if cr.used_packs then
+        for i, pk in ipairs(cr.used_packs) do
+            up_h = (up_h * 131 + i * 7 + _balatro_str_hash(tostring(pk))) % 2147483647
+        end
+    end
+    local orb = game.orbital_choices and rr.ante and game.orbital_choices[rr.ante] or nil
+
+    return string.format(
+        "%s|%d|%d|%d|%d|%.12f|%.12f|%d|%d:%d|%d:%d|%d:%d|%d|%d|%d|%d:%d|%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s|%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%s|%s|%s",
+        seed,
+        G.STATE or 0,
+        rr.ante or 1,
+        game.round or 0,
+        game.dollars or 0,
+        pr_sum,
+        pr_wsum,
+        pr_cnt,
+        uj_cnt, uj_h,
+        uv_cnt, uv_h,
+        pf_cnt, pf_h,
+        bu_h,
+        hp_h,
+        qt_h,
+        pc_cnt, pc_h,
+        _balatro_order_hash(G.deck, false),
+        _balatro_order_hash(G.hand, true),
+        _balatro_area_hash(G.jokers),
+        _balatro_area_hash(G.consumeables),
+        _balatro_area_hash(G.shop_jokers),
+        _balatro_area_hash(G.shop_booster),
+        _balatro_area_hash(G.shop_vouchers),
+        up_h,
+        tostring(bs.Small or ""),
+        tostring(bs.Big or ""),
+        tostring(bs.Boss or ""),
+        tostring(game.blind_on_deck or ""),
+        tostring(bc.Boss or ""),
+        tostring(cr.voucher or ""),
+        tostring(bt.Small or ""),
+        tostring(bt.Big or ""),
+        tostring(cr.ancient_card and cr.ancient_card.suit or "") .. ":" .. tostring(cr.idol_card and cr.idol_card.suit or "") .. ":" .. tostring(cr.idol_card and cr.idol_card.rank or "") .. ":" .. tostring(cr.mail_card and cr.mail_card.rank or "") .. ":" .. tostring(cr.castle_card and cr.castle_card.suit or ""),
+        (G.hand and G.hand.config and G.hand.config.card_limit) or 0,
+        rr.temp_handsize or 0,
+        cr.hands_played or 0,
+        cr.discards_used or 0,
+        tostring(orb and orb.Small or ""),
+        tostring(orb and orb.Big or ""),
+        tostring((game.probabilities and game.probabilities.normal) or 1) .. ":" .. tostring(game.facing_blind) .. ":" .. tostring(game.blind and game.blind.disabled) .. ":" .. tostring(game.first_shop_buffoon) .. ":" .. tostring(game.tarot_rate) .. ":" .. tostring(game.planet_rate) .. ":" .. tostring(game.edition_rate) .. ":" .. tostring(game.playing_card_rate) .. ":" .. tostring(game.spectral_rate) .. ":" .. tostring(game.shop and game.shop.joker_max)
+    )
+end
+
+-- Lua's empty lists and maps have the same type. Tag only the outgoing lists.
+local function _balatro_list(t)
+    if t and next(t) then return t end
+    return _balatro_empty_array
+end
+
+local function _balatro_json_encode(val)
+    local t = type(val)
+    if val == nil then
+        return "null"
+    elseif t == "boolean" then
+        return val and "true" or "false"
+    elseif t == "number" then
+        if val ~= val or val == math.huge or val == -math.huge then
+            return "null"
+        end
+        -- Preserve the exact double when the assistant resumes an RNG stream.
+        return (string.format("%.17g", val):gsub(",", "."))
+    elseif t == "string" then
+        local s = val:gsub('\\', '\\\\'):gsub('"', '\\"'):gsub('[%z\1-\31]', function(c)
+            return string.format('\\u%04x', string.byte(c))
+        end)
+        return '"' .. s .. '"'
+    elseif t == "table" then
+        if val == _balatro_empty_array then return "[]" end
+        local is_arr = true
+        local max_i = 0
+        local count = 0
+        for k, _ in pairs(val) do
+            count = count + 1
+            if type(k) ~= "number" or k < 1 or math.floor(k) ~= k then
+                is_arr = false
+                break
+            end
+            if k > max_i then max_i = k end
+        end
+        if count == 0 then
+            return "{}"
+        end
+        if is_arr and max_i == count then
+            local items = {}
+            for i = 1, count do
+                items[i] = _balatro_json_encode(val[i])
+            end
+            return "[" .. table.concat(items, ",") .. "]"
+        else
+            local items = {}
+            for k, v in pairs(val) do
+                if type(k) == "string" or type(k) == "number" then
+                    items[#items + 1] = _balatro_json_encode(tostring(k)) .. ":" .. _balatro_json_encode(v)
+                end
+            end
+            table.sort(items)
+            return "{" .. table.concat(items, ",") .. "}"
+        end
+    end
+    return "null"
+end
+
+local function _balatro_write_live_state(payload, force)
+    -- Compare the whole snapshot, including tag order and blind states. The
+    -- timestamp is added only when writing so it cannot trigger extra writes.
+    local fp = _balatro_json_encode(payload)
+    if not force and fp == _balatro_last_fp then return true end
+    local json = '{"timestamp":' .. os.time() .. ',' .. fp:sub(2)
+    if love.filesystem.write("live_state.json", json) then
+        _balatro_last_fp = fp
+        return true
+    end
+    return false
+end
+
+local function _serialize_area_cards(area)
+    local out = {}
+    if not area or not area.cards then return _balatro_empty_array end
+    for i, c in ipairs(area.cards) do
+        local key = (c.config and c.config.center and c.config.center.key)
+            or (c.save_fields and c.save_fields.center) or ""
+        local ed = nil
+        if c.edition then
+            if c.edition.negative then ed = "negative"
+            elseif c.edition.polychrome then ed = "polychrome"
+            elseif c.edition.holo then ed = "holo"
+            elseif c.edition.foil then ed = "foil"
+            end
+        end
+        out[i] = {
+            key = key,
+            label = c.label or "",
+            edition = ed,
+            debuff = c.debuff or nil,
+            eternal = (c.ability and c.ability.eternal) and true or false,
+            perishable = (c.ability and c.ability.perishable) and true or false,
+            rental = (c.ability and c.ability.rental) and true or false,
+            seal = c.seal or nil,
+            card_key = (c.config and c.config.card_key) or (c.save_fields and c.save_fields.card) or nil,
+        }
+    end
+    return _balatro_list(out)
+end
+
+-- Reference full card records by sort_id, even for identical copies. The
+-- deck is popped from the end, whereas the hand keeps its on-screen order.
+local function _balatro_card_order(area, by_card, draw)
+    local cards = area and area.cards or {}
+    local ids = {}
+    for i = 1, #cards do
+        local c = cards[draw and (#cards - i + 1) or i]
+        local item = by_card[c]
+        if item then
+            ids[#ids + 1] = item.sort_id
+            if not draw then
+                item.face_down = c.facing == "back" or nil
+                item.forced = (c.ability and c.ability.forced_selection) or nil
+            end
+        end
+    end
+    return _balatro_list(ids)
+end
+
+function _G.export_balatro_live_state(force, dt)
+    pcall(function()
+        if not force then
+            _balatro_live_timer = _balatro_live_timer + (dt or 0.016)
+            if _balatro_live_timer < 0.35 then return end
+            _balatro_live_timer = 0
+        end
+
+        if not G or G.STAGE ~= G.STAGES.RUN or not G.GAME or not G.GAME.pseudorandom or not G.GAME.pseudorandom.seed then
+            if not force and _balatro_last_quick_sig == "MENU" then return end
+            if _balatro_write_live_state({ in_run = false }, force) then
+                _balatro_last_quick_sig = "MENU"
+            end
+            return
+        end
+
+        local game = G.GAME
+        local seed = tostring(game.pseudorandom.seed)
+        if seed == "TUTORIAL" then return end
+
+        local quick_sig = _balatro_compute_quick_sig(game, seed)
+        if not force and quick_sig == _balatro_last_quick_sig then return end
+
+        local uj_parts = {}
+        for k, v in pairs(game.used_jokers or {}) do
+            if v then
+                uj_parts[#uj_parts + 1] = tostring(k)
+            end
+        end
+        table.sort(uj_parts)
+
+        local uv_parts = {}
+        for k, v in pairs(game.used_vouchers or {}) do
+            if v then uv_parts[#uv_parts + 1] = tostring(k) end
+        end
+        table.sort(uv_parts)
+
+        local back_key = (game.selected_back_key and game.selected_back_key.key)
+            or (game.selected_back and game.selected_back.effect and game.selected_back.effect.center and game.selected_back.effect.center.key)
+            or "b_red"
+
+        local pr_clean = {}
+        for k, v in pairs(game.pseudorandom) do
+            if type(v) == "number" then
+                pr_clean[tostring(k)] = v
+            end
+        end
+
+        local pf_list = {}
+        for k, v in pairs(game.pool_flags or {}) do
+            if v then pf_list[#pf_list + 1] = tostring(k) end
+        end
+        table.sort(pf_list)
+
+        local bosses_used = {}
+        for k, v in pairs(game.bosses_used or {}) do
+            if type(v) == "number" and v > 0 then
+                bosses_used[tostring(k)] = v
+            end
+        end
+
+        local hands_played = {}
+        for k, v in pairs(game.hands or {}) do
+            if type(v) == "table" and (v.played or 0) > 0 then
+                hands_played[tostring(k)] = v.played
+            end
+        end
+
+        local queued_tags = {}
+        for _, t in ipairs(game.tags or {}) do
+            -- The game can keep an already triggered tag during its animation.
+            if not t.triggered then
+                queued_tags[#queued_tags + 1] = t.key or t.name or ""
+            end
+        end
+
+        local deck_cards, by_card, seen_ids = {}, {}, {}
+        if G.playing_cards then
+            for i, c in ipairs(G.playing_cards) do
+                local ed = nil
+                if c.edition then
+                    if c.edition.negative then ed = "negative"
+                    elseif c.edition.polychrome then ed = "polychrome"
+                    elseif c.edition.holo then ed = "holo"
+                    elseif c.edition.foil then ed = "foil"
+                    end
+                end
+                -- Vanilla IDs start at one. Reserve negative values only for
+                -- cards without a unique ID, without mutating the game cards.
+                local id = c.sort_id
+                if not id or seen_ids[id] then id = -i end
+                seen_ids[id] = true
+                deck_cards[i] = {
+                    suit = c.base and c.base.suit or "Spades",
+                    value = c.base and c.base.value or "Ace",
+                    id = c.base and c.base.id or 14,
+                    sort_id = id,
+                    center = (c.config and c.config.center and c.config.center.key) or "c_base",
+                    edition = ed,
+                    seal = c.seal or nil,
+                    debuff = c.debuff or nil,
+                    played_this_ante = (c.ability and c.ability.played_this_ante) or nil,
+                    discarded = (c.ability and c.ability.discarded) or nil,
+                }
+                by_card[c] = deck_cards[i]
+            end
+        end
+
+        local has_showman = false
+        if type(find_joker) == "function" then
+            local sm = find_joker("Showman")
+            if sm and next(sm) ~= nil then has_showman = true end
+        end
+
+        local payload = {
+            in_run = true,
+            state = G.STATE,
+            seed = seed,
+            seeded = game.seeded and true or false,
+            hashed_seed = game.pseudorandom.hashed_seed,
+            back_key = back_key,
+            challenge = game.challenge or nil,
+            stake = tonumber(game.stake) or 1,
+            ante = (game.round_resets and game.round_resets.ante) or 1,
+            win_ante = game.win_ante or 8,
+            round = game.round or 0,
+            dollars = game.dollars or 0,
+            probabilities_normal = (game.probabilities and game.probabilities.normal) or 1,
+            first_shop_buffoon = game.first_shop_buffoon and true or false,
+            rates = {
+                joker = game.joker_rate or 20,
+                tarot = game.tarot_rate or 4,
+                planet = game.planet_rate or 4,
+                playing_card = game.playing_card_rate or 0,
+                spectral = game.spectral_rate or 0,
+                edition = game.edition_rate or 1,
+                shop_max = (game.shop and game.shop.joker_max) or 2,
+            },
+            pseudorandom = pr_clean,
+            used_jokers = _balatro_list(uj_parts),
+            has_showman = has_showman,
+            used_vouchers = _balatro_list(uv_parts),
+            pool_flags = _balatro_list(pf_list),
+            bosses_used = bosses_used,
+            hands_played = hands_played,
+            queued_tags = _balatro_list(queued_tags),
+            draw_order = _balatro_card_order(G.deck, by_card, true),
+            hand_order = _balatro_card_order(G.hand, by_card, false),
+            hand_size = G.hand and G.hand.config and G.hand.config.card_limit or 0,
+            facing_blind = game.facing_blind and true or false,
+            blind_disabled = (game.blind and game.blind.disabled) and true or false,
+            flipped_cards = game.modifiers and game.modifiers.flipped_cards or 0,
+            current_round = {
+                blind_states = game.round_resets and game.round_resets.blind_states or {},
+                blind_on = game.blind_on_deck,
+                blind_ante = game.round_resets and game.round_resets.blind_ante,
+                temp_handsize = game.round_resets and game.round_resets.temp_handsize or 0,
+                hands_played = game.current_round and game.current_round.hands_played or 0,
+                discards_used = game.current_round and game.current_round.discards_used or 0,
+                boss = game.round_resets and game.round_resets.blind_choices and game.round_resets.blind_choices.Boss or nil,
+                voucher = game.current_round and game.current_round.voucher or nil,
+                small_tag = game.round_resets and game.round_resets.blind_tags and game.round_resets.blind_tags.Small or nil,
+                big_tag = game.round_resets and game.round_resets.blind_tags and game.round_resets.blind_tags.Big or nil,
+                ancient_suit = game.current_round and game.current_round.ancient_card and game.current_round.ancient_card.suit or "Spades",
+                idol_card = game.current_round and game.current_round.idol_card or nil,
+                mail_card = game.current_round and game.current_round.mail_card or nil,
+                castle_card = game.current_round and game.current_round.castle_card or nil,
+                used_packs = _balatro_list(game.current_round and game.current_round.used_packs),
+                orbital_small = game.orbital_choices and game.round_resets and game.orbital_choices[game.round_resets.ante] and game.orbital_choices[game.round_resets.ante].Small or nil,
+                orbital_big = game.orbital_choices and game.round_resets and game.orbital_choices[game.round_resets.ante] and game.orbital_choices[game.round_resets.ante].Big or nil,
+            },
+            jokers = _serialize_area_cards(G.jokers),
+            consumables = _serialize_area_cards(G.consumeables),
+            shop = {
+                jokers = _serialize_area_cards(G.shop_jokers),
+                boosters = _serialize_area_cards(G.shop_booster),
+                vouchers = _serialize_area_cards(G.shop_vouchers),
+            },
+            deck = _balatro_list(deck_cards),
+        }
+
+        if _balatro_write_live_state(payload, force) then
+            _balatro_last_quick_sig = quick_sig
+        end
+    end)
+end
+
+function _G.log_balatro_seed_history(event_tag, game_obj)
+    pcall(function()
+        local game = game_obj or (G and G.GAME)
+        if not game or not game.pseudorandom or not game.pseudorandom.seed then return end
+
+        local seed = tostring(game.pseudorandom.seed)
+        if seed == "TUTORIAL" then return end
+
+        local ts = os.date("%Y-%m-%d %H:%M:%S")
+        local mode_str = game.seeded and "指定种子" or "随机"
+
+        local back_key = (game.selected_back_key and game.selected_back_key.key)
+            or (game.selected_back and game.selected_back.effect and game.selected_back.effect.center and game.selected_back.effect.center.key)
+        local deck_name = back_key
+            and G and G.localization and G.localization.descriptions
+            and G.localization.descriptions.Back
+            and G.localization.descriptions.Back[back_key]
+            and G.localization.descriptions.Back[back_key].name
+        if not deck_name or deck_name == "" then
+            deck_name = (game.selected_back and game.selected_back.name)
+                or (game.selected_back_key and game.selected_back_key.name)
+                or tostring(back_key or "未知牌组")
+        end
+
+        if game.challenge then
+            local ch_name = G and G.localization and G.localization.misc
+                and G.localization.misc.challenge_names
+                and G.localization.misc.challenge_names[game.challenge]
+            deck_name = "挑战:" .. tostring(ch_name or game.challenge)
+        end
+
+        local stake_num = tonumber(game.stake) or 1
+        local stake_key = nil
+        for k, v in pairs((G and G.P_STAKES) or {}) do
+            if v.stake_level == stake_num or v.order == stake_num then
+                stake_key = k
+                break
+            end
+        end
+        local stake_name = stake_key
+            and G and G.localization and G.localization.descriptions
+            and G.localization.descriptions.Stake
+            and G.localization.descriptions.Stake[stake_key]
+            and G.localization.descriptions.Stake[stake_key].name
+        if not stake_name or stake_name == "" then
+            stake_name = "赌注" .. tostring(stake_num)
+        end
+
+        local parts = {
+            string.format("[%s] [%s]", ts, tostring(event_tag or "记录")),
+            string.format("种子: %s (%s)", seed, mode_str),
+            string.format("牌组: %s", deck_name),
+            string.format("赌注: %s", stake_name),
+        }
+
+        if event_tag ~= "开局" then
+            local ante = tostring((game.round_resets and game.round_resets.ante) or "?")
+            local round = tostring(game.round or "?")
+            table.insert(parts, string.format("进度: 底注 %s / 回合 %s", ante, round))
+
+            local best_amt = game.round_scores and game.round_scores.hand and game.round_scores.hand.amt
+            if best_amt ~= nil then
+                local best_str = (type(number_format) == "function") and number_format(best_amt) or tostring(best_amt)
+                table.insert(parts, string.format("最高单手: %s", best_str))
+            end
+
+            if G and G.jokers and G.jokers.cards then
+                local jnames = {}
+                for _, card in ipairs(G.jokers.cards) do
+                    local jkey = (card.config and card.config.center and card.config.center.key)
+                        or (card.save_fields and card.save_fields.center)
+                    local jname = jkey
+                        and G.localization and G.localization.descriptions
+                        and G.localization.descriptions.Joker
+                        and G.localization.descriptions.Joker[jkey]
+                        and G.localization.descriptions.Joker[jkey].name
+                    table.insert(jnames, tostring(jname or card.label or jkey or "?"))
+                end
+                table.insert(parts, "小丑牌: " .. (#jnames > 0 and table.concat(jnames, ", ") or "无"))
+            end
+        end
+
+        local line = table.concat(parts, " | ")
+        if not love.filesystem.getInfo("seed_history.txt") then
+            love.filesystem.write("seed_history.txt", "")
+        end
+        love.filesystem.append("seed_history.txt", line .. "\r\n")
+        print("[SeedHistory] " .. line)
+    end)
+end
+'''
+
+# 2. 每次新开对局（含按 R 快速重开）时立即记录种子并强制导出初始状态
+[[patches]]
+[patches.pattern]
+target = "game.lua"
+pattern = "self.GAME.pseudorandom.hashed_seed = pseudohash(self.GAME.pseudorandom.seed)"
+position = "after"
+match_indent = true
+payload = '''
+if not saveTable and _G.log_balatro_seed_history then
+    _G.log_balatro_seed_history("开局", self.GAME)
+end
+'''
+
+# 3. 在 Game:update(dt) 中每 0.35 秒增量检测牌局状态变化并导出 live_state.json
+[[patches]]
+[patches.pattern]
+target = "game.lua"
+pattern = "function Game:update(dt)"
+position = "after"
+match_indent = true
+payload = '''
+    if _G.export_balatro_live_state then
+        _G.export_balatro_live_state(false, dt)
+    end
+'''
+
+# 4. 击败底注 8 通关时记录种子与阵容
+[[patches]]
+[patches.pattern]
+target = "functions/state_events.lua"
+pattern = "function win_game()"
+position = "after"
+match_indent = true
+payload = '''
+    if _G.log_balatro_seed_history then
+        _G.log_balatro_seed_history("通关", G and G.GAME)
+    end
+    if _G.export_balatro_live_state then
+        _G.export_balatro_live_state(true, 0)
+    end
+'''
+
+# 5. 对局失败或无尽模式结束时记录最终进度与阵容
+[[patches]]
+[patches.pattern]
+target = "game.lua"
+pattern = "remove_save()"
+position = "before"
+match_indent = true
+payload = '''
+if _G.log_balatro_seed_history then
+    _G.log_balatro_seed_history((G and G.GAME and G.GAME.won) and "无尽结束" or "失败结算", G and G.GAME)
+end
+if _G.export_balatro_live_state then
+    _G.export_balatro_live_state(true, 0)
+end
+'''

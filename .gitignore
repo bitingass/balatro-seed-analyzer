@@ -1,0 +1,4 @@
+*:Zone.Identifier
+.build-*
+*.tmp
+verify_out.txt
