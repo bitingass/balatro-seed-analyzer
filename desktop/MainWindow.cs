@@ -273,7 +273,7 @@ namespace BalatroAssistant
             appDataDir = balatroAppData;
             sprites = new SpriteAtlasManager(balatroExe);
 
-            Title = "小丑牌实时决策助手 (Balatro 1.0.1o-FULL)";
+            Title = "小丑牌决策助手";
             Width = 700;
             Height = Math.Min(960, SystemParameters.WorkArea.Height - 30);
             MinWidth = 480;
@@ -323,7 +323,7 @@ namespace BalatroAssistant
             topGrid.SizeChanged += (s, e) =>
                 DockPanel.SetDock(rightControls, e.NewSize.Width < 620 ? Dock.Bottom : Dock.Right);
 
-            btnBackToLive = MakeToolbarButton("🟢 返回实时跟随", true);
+            btnBackToLive = MakeToolbarButton("🟢 实时", true);
             btnBackToLive.Visibility = Visibility.Collapsed;
             btnBackToLive.Margin = new Thickness(0, 0, 6, 0);
             btnBackToLive.Click += (s, e) =>
@@ -348,7 +348,7 @@ namespace BalatroAssistant
                 VerticalContentAlignment = VerticalAlignment.Center,
                 Padding = new Thickness(6, 0, 6, 0),
                 FontSize = 12,
-                ToolTip = "输入牌名高亮过滤（如：蓝图、男爵、灵魂、负片）"
+                ToolTip = "搜索牌名/版本"
             };
             searchBox.TextChanged += (s, e) =>
             {
@@ -361,12 +361,12 @@ namespace BalatroAssistant
 
             historyCombo = new ComboBox
             {
-                Width = 116,
+                Width = 104,
                 Foreground = Brushes.Black,
                 Height = 26,
                 Margin = new Thickness(6, 0, 6, 0),
                 FontSize = 11.5,
-                ToolTip = "临时回看今天打过的历史种子（切回实时对局只需点返回或继续在游戏内开新局）"
+                ToolTip = "历史种子"
             };
             historyCombo.SelectionChanged += (s, e) =>
             {
@@ -381,20 +381,21 @@ namespace BalatroAssistant
             };
             rightControls.Children.Add(historyCombo);
 
-            btnOpacity = MakeToolbarButton("透明 100%", false);
+            btnOpacity = MakeToolbarButton("100%", false);
+            btnOpacity.ToolTip = "窗口透明度";
             btnOpacity.Margin = new Thickness(0, 0, 6, 0);
             btnOpacity.Click += (s, e) =>
             {
-                if (Opacity > 0.95) { Opacity = 0.86; btnOpacity.Content = "透明 86%"; }
-                else { Opacity = 1.0; btnOpacity.Content = "透明 100%"; }
+                if (Opacity > 0.95) { Opacity = 0.86; btnOpacity.Content = "86%"; }
+                else { Opacity = 1.0; btnOpacity.Content = "100%"; }
             };
             rightControls.Children.Add(btnOpacity);
 
-            btnTopmost = MakeToolbarButton("📌 已置顶", true);
+            btnTopmost = MakeToolbarButton("📌 置顶", true);
             btnTopmost.Click += (s, e) =>
             {
                 Topmost = !Topmost;
-                btnTopmost.Content = Topmost ? "📌 已置顶" : "📌 未置顶";
+                btnTopmost.Content = Topmost ? "📌 置顶" : "置顶";
                 btnTopmost.Background = Topmost ? BrushHex("#1E463A") : BgPanel;
             };
             rightControls.Children.Add(btnTopmost);
@@ -404,7 +405,7 @@ namespace BalatroAssistant
             var titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             statusDotText = new TextBlock
             {
-                Text = "正在读取牌局…",
+                Text = "读取中…",
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 FontSize = 12.5,
                 FontWeight = FontWeights.Bold,
@@ -638,7 +639,7 @@ namespace BalatroAssistant
             lastHistorySignature = signature;
             updatingHistoryCombo = true;
             historyCombo.Items.Clear();
-            historyCombo.Items.Add(new ComboBoxItem { Content = "历史种子", IsEnabled = false });
+            historyCombo.Items.Add(new ComboBoxItem { Content = "历史", IsEnabled = false });
             historyCombo.SelectedIndex = 0;
             foreach (var h in history.Take(25))
             {
@@ -656,7 +657,7 @@ namespace BalatroAssistant
         private void RenderReport(DecisionReport rep)
         {
             statusDotText.Text = pinnedHistoryOverride != null
-                ? ("📜 正在回看历史种子: " + rep.Seed)
+                ? ("📜 " + rep.Seed)
                 : rep.SourceLabel;
             statusDotText.Foreground = pinnedHistoryOverride != null ? AccentGold : AccentGreen;
 
@@ -674,7 +675,7 @@ namespace BalatroAssistant
                 statusDotText.Foreground = TextMuted;
                 mainContentStack.Children.Add(new TextBlock
                 {
-                    Text = "暂无进行中的对局。开始游戏后会自动同步，也可以在上方选择历史种子。",
+                    Text = "暂无对局",
                     Foreground = TextMuted, Margin = new Thickness(10, 20, 10, 0),
                     TextWrapping = TextWrapping.Wrap
                 });
@@ -692,7 +693,7 @@ namespace BalatroAssistant
             anteRows = rep.EarlierAntes.Concat(rep.Antes).ToList();
             string bannerKey = string.Join("|", rep.Seed, rep.Deck.Key, rep.StakeLevel.ToString(),
                 rep.CurrentAnte.ToString(), rep.CurrentRound.ToString(), rep.Dollars.ToString(),
-                rep.SceneZh, rep.ProfileNum.ToString(), rep.UnlockedCount.ToString(),
+                rep.DeckCount.ToString(), rep.BannerToolTip ?? "",
                 string.Join(";", rep.ActiveEffectsPills));
             if (bannerKey != lastBannerKey || overviewStack.Children.Count == 0)
             {
@@ -794,7 +795,7 @@ namespace BalatroAssistant
             }
 
             var nav = new DockPanel { Margin = new Thickness(0, 0, 0, 9), Tag = key };
-            var home = MakeToolbarButton("当前底注 " + current, true);
+            var home = MakeToolbarButton("底注 " + current, true);
             home.Foreground = AccentGreen;
             home.Padding = new Thickness(6, 0, 6, 0);
             home.Click += (s, e) => JumpToIndex(current - 1);
@@ -802,7 +803,7 @@ namespace BalatroAssistant
             var groups = new ComboBox
             {
                 Width = 74, Height = 26, Margin = new Thickness(5, 0, 1, 0),
-                Foreground = Brushes.Black, FontSize = 11.5, ToolTip = "跳转到底注区间"
+                Foreground = Brushes.Black, FontSize = 11.5, ToolTip = "底注区间"
             };
             for (int i = 0; i < anteRows.Count; i += AnteGroupSize)
                 groups.Items.Add((i + 1) + " – " + Math.Min(i + AnteGroupSize, anteRows.Count));
@@ -913,6 +914,7 @@ namespace BalatroAssistant
         private UIElement BuildRunBanner(DecisionReport rep)
         {
             var box = MakePanelBorder(BrushHex("#162231"), AccentBlue);
+            if (!string.IsNullOrEmpty(rep.BannerToolTip)) box.ToolTip = rep.BannerToolTip;
             var stack = new StackPanel();
 
             var topRow = new DockPanel();
@@ -921,13 +923,14 @@ namespace BalatroAssistant
             DockPanel.SetDock(deckVis, Dock.Left);
             topRow.Children.Add(deckVis);
 
-            var seedBtn = MakeToolbarButton("复制种子: " + rep.Seed, false);
+            var seedBtn = MakeToolbarButton(rep.Seed, false);
+            seedBtn.ToolTip = "点击复制种子";
             seedBtn.FontWeight = FontWeights.Bold;
             seedBtn.Foreground = AccentGold;
             DockPanel.SetDock(seedBtn, Dock.Right);
             seedBtn.Click += (s, e) =>
             {
-                try { Clipboard.SetText(rep.Seed); seedBtn.Content = "✅ 已复制 " + rep.Seed; }
+                try { Clipboard.SetText(rep.Seed); seedBtn.Content = "✅ " + rep.Seed; }
                 catch { }
             };
             topRow.Children.Add(seedBtn);
@@ -948,8 +951,8 @@ namespace BalatroAssistant
 
             infoStack.Children.Add(new TextBlock
             {
-                Text = string.Format("底注 {0} · 回合 {1} · 资金 ${2} · {3} · 已套用存档 P{4} ({5}项解锁)",
-                    rep.CurrentAnte, rep.CurrentRound, rep.Dollars, rep.SceneZh, rep.ProfileNum, rep.UnlockedCount),
+                Text = string.Format("底注 {0} · 回合 {1} · ${2} · {3}张",
+                    rep.CurrentAnte, rep.CurrentRound, rep.Dollars, rep.DeckCount),
                 FontSize = 12,
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = TextMuted,
@@ -960,7 +963,7 @@ namespace BalatroAssistant
 
             if (rep.ActiveEffectsPills.Count > 0)
             {
-                var wrap = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+                var wrap = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
                 foreach (string p in rep.ActiveEffectsPills)
                 {
                     wrap.Children.Add(MakePill(p, BrushHex("#1F3147"), BrushHex("#7DD3FC")));
@@ -978,7 +981,7 @@ namespace BalatroAssistant
             var stack = new StackPanel();
             stack.Children.Add(new TextBlock
             {
-                Text = "重点卡牌出现位置",
+                Text = "重点卡牌",
                 FontSize = 12.5,
                 FontWeight = FontWeights.Bold,
                 Foreground = BrushHex("#E9D5FF"),
@@ -989,7 +992,7 @@ namespace BalatroAssistant
             foreach (var h in hits.Take(18))
             {
                 string ed = !string.IsNullOrEmpty(h.Card.Edition) ? ("[" + DecisionAnalyzer.EditionZh(h.Card.Edition) + "]") : "";
-                string text = string.Format("底注{0} {1}: {2}{3}",
+                string text = string.Format("底注{0} {1} {2}{3}",
                     h.Ante, h.WhereZh,
                     h.IsSoul ? ("灵魂→" + h.Card.NameZh) : h.Card.NameZh,
                     ed);
@@ -1014,15 +1017,22 @@ namespace BalatroAssistant
                 Foreground = ad.IsCurrentAnte ? AccentGreen : AccentGold,
                 FontSize = 17, FontWeight = FontWeights.Bold
             });
-            header.Children.Add(new TextBlock
+            string rightTag = past ? "已过" : ad.IsCurrentAnte ? rep.SceneZh : "";
+            if (!string.IsNullOrEmpty(rightTag))
             {
-                Text = past ? "已过  ·  按初始牌组回推" : ad.IsCurrentAnte ? rep.SceneZh : "后续预测",
-                Foreground = TextMuted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Right
-            });
+                header.Children.Add(new TextBlock
+                {
+                    Text = rightTag,
+                    ToolTip = past ? "按初始牌组回推" : null,
+                    Foreground = TextMuted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Right
+                });
+            }
             stack.Children.Add(header);
 
-            stack.Children.Add(MakeSectionSubHeader("手牌与抽牌顺序  ·  跳盲后重算  ·  左键展开牌堆  ·  按住中键拖动"));
+            var drawHead = MakeSectionSubHeader("抽牌");
+            drawHead.ToolTip = "左键展开牌堆，中键拖动滚动";
+            stack.Children.Add(drawHead);
             if (ad.ActivePackDraw != null)
                 stack.Children.Add(BuildDrawRow(ad.Ante + "|ActivePack", "当前包", ad.ActivePackDraw));
             foreach (var q in ad.DrawQueues)
@@ -1052,21 +1062,26 @@ namespace BalatroAssistant
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(7),
                     Padding = new Thickness(9, 6, 9, 6),
-                    Margin = new Thickness(0, 0, 0, 8)
+                    Margin = new Thickness(0, 0, 0, 8),
+                    ToolTip = ad.Boss.NameZh + "\n" + ad.Boss.DescZh +
+                        (ad.DirectorCutRerollBoss != null
+                            ? ("\n\n重掷: " + ad.DirectorCutRerollBoss.NameZh + "\n" + ad.DirectorCutRerollBoss.DescZh)
+                            : "")
                 };
                 var dp = new DockPanel();
-                var bIcon = sprites.CreateSquareIcon("Blind", ad.Boss, 30);
+                var bIcon = sprites.CreateSquareIcon("Blind", ad.Boss, 28);
                 bIcon.Margin = new Thickness(0, 0, 8, 0);
                 DockPanel.SetDock(bIcon, Dock.Left);
                 dp.Children.Add(bIcon);
 
                 string rerollNote = ad.DirectorCutRerollBoss != null
-                    ? string.Format("  |  🎬 若用导演剪辑版重掷将变为：【{0}】", ad.DirectorCutRerollBoss.NameZh)
+                    ? ("  →  重掷: " + ad.DirectorCutRerollBoss.NameZh)
                     : "";
                 dp.Children.Add(new TextBlock
                 {
-                    Text = string.Format("Boss 预警：【{0}】 — {1}{2}", ad.Boss.NameZh, ad.Boss.DescZh, rerollNote),
+                    Text = "Boss · " + ad.Boss.NameZh + rerollNote,
                     FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
                     Foreground = BrushHex("#FECACA"),
                     TextWrapping = TextWrapping.Wrap,
                     VerticalAlignment = VerticalAlignment.Center
@@ -1077,42 +1092,45 @@ namespace BalatroAssistant
 
             if (ad.ShopAnte != ad.Ante)
             {
-                stack.Children.Add(MakeOracleLine("打完 Boss 后进入底注 " + ad.ShopAnte +
-                    " 的商店。标签奖励、商品和补充包已列在下一栏。", AccentGold));
+                stack.Children.Add(MakeOracleLine("Boss 后商店见底注 " + ad.ShopAnte, AccentGold));
             }
             else
             {
                 // A Boss projection belongs in the next section. Never show two competing shop queues.
                 var shop = ad;
-                string prefix = ad.HasIncomingShop ? "上个底注 Boss 后进店" : shop.InShop ? "当前商店" : "进店";
-                var vouchers = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
-                if (shop.Voucher != null)
-                    vouchers.Children.Add(BuildVoucherMiniCard("普通优惠券", shop.Voucher, false));
-                foreach (var voucher in shop.BonusTagVouchers)
-                    vouchers.Children.Add(BuildVoucherMiniCard("标签额外券", voucher, true));
-                stack.Children.Add(vouchers);
+                if (shop.Voucher != null || shop.BonusTagVouchers.Count > 0)
+                {
+                    var vouchers = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+                    if (shop.Voucher != null)
+                        vouchers.Children.Add(BuildVoucherMiniCard(shop.Voucher, false));
+                    foreach (var voucher in shop.BonusTagVouchers)
+                        vouchers.Children.Add(BuildVoucherMiniCard(voucher, true));
+                    stack.Children.Add(vouchers);
+                }
                 if (shop.OnTableCards.Count > 0)
                 {
                     var sale = new WrapPanel();
                     sale.Children.Add(DrawLabel("在售"));
                     foreach (var card in shop.OnTableCards)
-                        sale.Children.Add(MakePill("#" + card.SlotIndex + "  " + FormatOffer(card), BgSub, AccentGreen));
+                        sale.Children.Add(MakePill("#" + card.SlotIndex + " " + FormatOffer(card), BgSub, AccentGreen));
                     stack.Children.Add(sale);
                 }
-                stack.Children.Add(MakeSectionSubHeader(prefix + (shop.InShop ? " · 重掷队列" : " · 商店队列") +
-                    "  /  每轮 " + shop.ShopSize + " 张"));
+                string shopTitle = shop.InShop ? "重掷" : ad.HasIncomingShop ? "Boss后商店" : "商店";
+                if (shop.ShopSize != 2) shopTitle += " (" + shop.ShopSize + "格)";
+                stack.Children.Add(MakeSectionSubHeader(shopTitle));
                 var queue = new WrapPanel();
                 foreach (var card in shop.ShopQueue) queue.Children.Add(BuildVisualCardTile(card, true));
                 stack.Children.Add(queue);
                 if (shop.OnTableBoosters.Count > 0)
                 {
-                    stack.Children.Add(MakeSectionSubHeader("在售补充包  ·  假设从左到右依次打开"));
+                    stack.Children.Add(MakeSectionSubHeader("在售包"));
                     foreach (var pack in shop.OnTableBoosters) stack.Children.Add(BuildPackRow(ad.Ante, pack, true));
                 }
-                stack.Children.Add(MakeSectionSubHeader(shop.Packs.Count > 0
-                    ? "后续补充包队列  /  " + shop.Packs.Count + " 包  ·  假设依次打开"
-                    : "本底注没有后续补充包"));
-                foreach (var pack in shop.Packs) stack.Children.Add(BuildPackRow(ad.Ante, pack, false));
+                if (shop.Packs.Count > 0)
+                {
+                    stack.Children.Add(MakeSectionSubHeader("补充包 (" + shop.Packs.Count + ")"));
+                    foreach (var pack in shop.Packs) stack.Children.Add(BuildPackRow(ad.Ante, pack, false));
+                }
             }
             if (ad.Oracle != null) stack.Children.Add(BuildOraclePanel(ad.Oracle, ad));
             if (ad.IsCurrentAnte && rep.RadarHits.Count > 0) stack.Children.Add(BuildRadarPanel(rep.RadarHits));
@@ -1139,19 +1157,25 @@ namespace BalatroAssistant
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(7),
                 Padding = new Thickness(9, 6, 9, 6),
-                Margin = new Thickness(0, 0, 0, 6)
+                Margin = new Thickness(0, 0, 0, 6),
+                ToolTip = outcome.RerollBoss != null
+                    ? (outcome.RerollBoss.NameZh + "\n" + outcome.RerollBoss.DescZh)
+                    : (outcome.TagDef.NameZh + "\n" + outcome.TagDef.DescZh)
             };
 
             var stack = new StackPanel();
             var top = new DockPanel();
-            var icon = sprites.CreateSquareIcon("Tag", outcome.TagDef, 28);
+            var icon = sprites.CreateSquareIcon("Tag", outcome.TagDef, 26);
             icon.Margin = new Thickness(0, 0, 8, 0);
             DockPanel.SetDock(icon, Dock.Left);
             top.Children.Add(icon);
 
+            string summaryText = string.IsNullOrEmpty(outcome.SummaryZh)
+                ? string.Format("{0} · {1}", outcome.BlindLabel, outcome.TagDef.NameZh)
+                : string.Format("{0} · {1} · {2}", outcome.BlindLabel, outcome.TagDef.NameZh, outcome.SummaryZh);
             var tb = new TextBlock
             {
-                Text = string.Format("{0} — 【{1}】 → {2}", outcome.BlindLabel, outcome.TagDef.NameZh, outcome.SummaryZh),
+                Text = summaryText,
                 FontSize = 12,
                 FontWeight = isPendingQueued ? FontWeights.Bold : FontWeights.SemiBold,
                 Foreground = isPendingQueued ? BrushHex("#FDE68A") : TextMain,
@@ -1163,13 +1187,13 @@ namespace BalatroAssistant
 
             if (outcome.RewardVoucher != null)
             {
-                var vWrap = new WrapPanel { Margin = new Thickness(36, 4, 0, 0) };
-                vWrap.Children.Add(BuildVoucherMiniCard("跳过获得额外上架券", outcome.RewardVoucher, true));
+                var vWrap = new WrapPanel { Margin = new Thickness(34, 4, 0, 0) };
+                vWrap.Children.Add(BuildVoucherMiniCard(outcome.RewardVoucher, true));
                 stack.Children.Add(vWrap);
             }
             else if (outcome.RewardCards.Count > 0)
             {
-                var cWrap = new WrapPanel { Margin = new Thickness(36, 4, 0, 0) };
+                var cWrap = new WrapPanel { Margin = new Thickness(34, 4, 0, 0) };
                 foreach (var c in outcome.RewardCards)
                     cWrap.Children.Add(BuildVisualCardTile(c, false));
                 stack.Children.Add(cWrap);
@@ -1181,7 +1205,7 @@ namespace BalatroAssistant
             return border;
         }
 
-        private UIElement BuildVoucherMiniCard(string label, CenterDef v, bool highlightGold)
+        private UIElement BuildVoucherMiniCard(CenterDef v, bool highlightGold)
         {
             var b = new Border
             {
@@ -1189,19 +1213,19 @@ namespace BalatroAssistant
                 BorderBrush = highlightGold ? AccentGold : BorderSubtle,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(7),
-                Padding = new Thickness(8, 5, 10, 5),
+                Padding = new Thickness(7, 4, 9, 4),
                 Margin = new Thickness(0, 0, 8, 4),
                 ToolTip = v.NameZh + " (" + v.NameEn + ")\n" + v.DescZh
             };
             var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var vis = sprites.CreateCardVisual(v, null, null, 34, 46);
-            vis.Margin = new Thickness(0, 0, 8, 0);
+            var vis = sprites.CreateCardVisual(v, null, null, 30, 40);
+            vis.Margin = new Thickness(0, 0, 7, 0);
             sp.Children.Add(vis);
 
-            var txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 220 };
-            txt.Children.Add(new TextBlock { Text = label, FontSize = 10.5, Foreground = highlightGold ? AccentGold : TextMuted });
-            txt.Children.Add(new TextBlock { Text = v.NameZh, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = Brushes.White });
-            txt.Children.Add(new TextBlock { Text = v.DescZh, FontSize = 11, Foreground = TextMuted, TextTrimming = TextTrimming.CharacterEllipsis });
+            var txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            if (highlightGold)
+                txt.Children.Add(new TextBlock { Text = "标签", FontSize = 10, Foreground = AccentGold });
+            txt.Children.Add(new TextBlock { Text = v.NameZh, FontSize = 12, FontWeight = FontWeights.Bold, Foreground = Brushes.White });
             sp.Children.Add(txt);
             b.Child = sp;
             return b;
@@ -1214,33 +1238,33 @@ namespace BalatroAssistant
 
             stack.Children.Add(new TextBlock
             {
-                Text = string.Format("消耗牌与随机事件队列  ·  概率 ×{0}", o.ProbNormal),
-                FontSize = 13.5,
+                Text = o.ProbNormal > 1 ? ("随机 · ×" + o.ProbNormal) : "随机",
+                FontSize = 12.5,
                 FontWeight = FontWeights.Bold,
                 Foreground = AccentBlue,
-                Margin = new Thickness(0, 0, 0, 8)
+                Margin = new Thickness(0, 0, 0, 6)
             });
 
             if (curAnte != null)
             {
-                string targets = string.Format("神像  {0}    ·    邮件回扣  {1}    ·    远古小丑  {2}    ·    城堡  {3}",
+                string targets = string.Format("神像 {0}  ·  邮件 {1}  ·  远古 {2}  ·  城堡 {3}",
                     curAnte.IdolTargetZh, curAnte.MailTargetZh, curAnte.AncientTargetZh, curAnte.CastleTargetZh);
                 stack.Children.Add(MakeOracleLine(targets, BrushHex("#FDE68A")));
             }
 
-            stack.Children.Add(MakeOracleLine("🎡 命运之轮:  " + string.Join("   ", o.WheelSequence), TextMain));
-            stack.Children.Add(MakeOracleLine("✨ 灵气版本:  " + string.Join("   ", o.AuraSequence), TextMain));
-            stack.Children.Add(MakeOracleLine("⚖️ 审判小丑:  " + string.Join("  →  ", o.Judgements.Select(x => x.NameZh)), BrushHex("#A7F3D0")));
-            stack.Children.Add(MakeOracleLine("👑 皇帝塔罗:  " + string.Join("   |   ", o.Emperors), TextMain));
-            stack.Children.Add(MakeOracleLine("🌙 女祭司星:  " + string.Join("   |   ", o.Priestesses), TextMain));
+            stack.Children.Add(MakeOracleLine("命运之轮  " + string.Join("  ", o.WheelSequence), TextMain));
+            stack.Children.Add(MakeOracleLine("灵气  " + string.Join("  ", o.AuraSequence), TextMain));
+            stack.Children.Add(MakeOracleLine("审判  " + string.Join(" → ", o.Judgements.Select(x => x.NameZh)), BrushHex("#A7F3D0")));
+            stack.Children.Add(MakeOracleLine("皇帝  " + string.Join("  |  ", o.Emperors), TextMain));
+            stack.Children.Add(MakeOracleLine("女祭司  " + string.Join("  |  ", o.Priestesses), TextMain));
             stack.Children.Add(MakeOracleLine(
-                "👻 幻灵稀有:  " + string.Join(" → ", o.Wraiths.Select(x => x.NameZh)) +
-                "    |    💎 灵魂传奇:  " + string.Join(" → ", o.Souls.Select(x => x.NameZh)),
+                "幻灵  " + string.Join(" → ", o.Wraiths.Select(x => x.NameZh)) +
+                "  |  灵魂  " + string.Join(" → ", o.Souls.Select(x => x.NameZh)),
                 BrushHex("#E9D5FF")));
-            stack.Children.Add(MakeOracleLine("🍀 幸运牌触发:  " + string.Join("  ", o.LuckySequence), TextMuted));
+            stack.Children.Add(MakeOracleLine("幸运  " + string.Join("  ", o.LuckySequence), TextMuted));
             stack.Children.Add(MakeOracleLine(
-                "🍷 玻璃牌判定:  " + string.Join("  ", o.GlassSequence) +
-                "    |    🍌 大麦克:  " + string.Join("  ", o.MichelSequence),
+                "玻璃  " + string.Join(" ", o.GlassSequence) +
+                "  |  大麦克  " + string.Join(" ", o.MichelSequence),
                 TextMuted));
 
             box.Child = stack;
@@ -1261,7 +1285,7 @@ namespace BalatroAssistant
             bool available = q.Hand.Count + q.Remaining.Count > 0;
             var title = new TextBlock
             {
-                Width = 56, Text = name, Foreground = q.Live ? AccentGreen : TextMain,
+                Width = 52, Text = name, Foreground = q.Live ? AccentGreen : TextMain,
                 VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold
             };
             head.Children.Add(title);
@@ -1275,11 +1299,11 @@ namespace BalatroAssistant
             head.Children.Add(toggle);
             var strip = new WrapPanel();
             head.Children.Add(strip);
-            strip.Children.Add(DrawLabel((q.Live ? "手牌 " : q.Blind == null ? "预计发牌 " : "起手 ") + q.Hand.Count));
+            strip.Children.Add(DrawLabel((q.Live ? "手牌 " : q.Blind == null ? "发牌 " : "起手 ") + q.Hand.Count));
             foreach (var card in q.Hand) strip.Children.Add(DrawTile(card, q.Live, false, 0));
             if (q.Remaining.Count > 0)
             {
-                strip.Children.Add(DrawLabel("→ 下张"));
+                strip.Children.Add(DrawLabel("→"));
                 foreach (var card in q.Remaining.Take(3)) strip.Children.Add(DrawTile(card, false, true, 0));
             }
             var pile = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
@@ -1287,7 +1311,7 @@ namespace BalatroAssistant
             Action update = () =>
             {
                 bool open = expanded.Contains(id);
-                toggle.Text = q.Remaining.Count == 0 ? "已抽完" : "余 " + q.Remaining.Count + (open ? "  ▴" : "  ▾");
+                toggle.Text = q.Remaining.Count == 0 ? "完" : "余 " + q.Remaining.Count + (open ? " ▴" : " ▾");
                 pile.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
                 if (open && pile.Children.Count == 0)
                     for (int i = 0; i < q.Remaining.Count; ++i)
@@ -1434,7 +1458,7 @@ namespace BalatroAssistant
             });
             leftInfo.Children.Add(new TextBlock
             {
-                Text = string.Format("{0} 选 {1}", pack.Size, pack.Choose),
+                Text = string.Format("{0}选{1}", pack.Size, pack.Choose),
                 FontSize = 10.5,
                 Foreground = TextMuted
             });
@@ -1490,7 +1514,7 @@ namespace BalatroAssistant
             tt.AppendLine(card.NameZh);
             if (!string.IsNullOrEmpty(card.DescZh)) tt.AppendLine(card.DescZh);
             if (card.ChangedByLiveState && !string.IsNullOrEmpty(card.BaselineNameZh))
-                tt.AppendLine("⚡ 已随局内状态自动重算（初始静态原为：" + card.BaselineNameZh + "）");
+                tt.AppendLine("⚡ 原为: " + card.BaselineNameZh);
             tile.ToolTip = tt.ToString().Trim();
 
             var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };

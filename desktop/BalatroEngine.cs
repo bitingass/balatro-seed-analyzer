@@ -321,6 +321,8 @@ namespace BalatroAssistant
         public string SceneZh;
         public int ProfileNum;
         public int UnlockedCount;
+        public int DeckCount;
+        public string BannerToolTip;
         public List<string> ActiveEffectsPills = new List<string>();
         public List<SkipTagOutcome> PendingQueuedTags = new List<SkipTagOutcome>();
         public OracleReport Oracle;
@@ -1648,15 +1650,15 @@ namespace BalatroAssistant
 
             if (run == null || string.IsNullOrEmpty(run.Seed))
             {
-                rep.SourceLabel = "等待新对局";
+                rep.SourceLabel = "等待对局";
                 return rep;
             }
 
             rep.Seed = run.Seed.ToUpperInvariant();
             rep.Seeded = run.Seeded;
             rep.SourceLabel = run.Source == "live_state.json"
-                ? "🟢 已读取游戏快照"
-                : (run.Source == "save.jkr" ? "💾 本地存档已同步" : "📜 种子预览");
+                ? "🟢 实时"
+                : (run.Source == "save.jkr" ? "💾 存档" : "📜 预览");
 
             CenterDef deckDef;
             if (!db.Centers.TryGetValue(run.BackKey, out deckDef)) deckDef = db.Centers["b_red"];
@@ -1710,7 +1712,12 @@ namespace BalatroAssistant
 
             if (!hasLivePr) ApplyDeckStartingVouchers(deckDef, baseCtx);
 
-            // Populate auto-detected active effects pills (read-only telemetry)
+            // Populate compact pool-modifier pills and detailed hover tooltip
+            rep.DeckCount = deckCards.Count;
+            var tipLines = new List<string>
+            {
+                string.Format("存档 P{0} · 已解锁 {1}", rep.ProfileNum, rep.UnlockedCount)
+            };
             var ownedHoldings = new List<string>();
             foreach (var k in run.OwnedJokerKeys.Concat(run.OwnedConsumableKeys))
             {
@@ -1726,32 +1733,31 @@ namespace BalatroAssistant
                 }
             }
             if (ownedHoldings.Count > 0)
-                rep.ActiveEffectsPills.Add("🃏 持有占池: " + string.Join("、", ownedHoldings.Take(6)));
+                tipLines.Add("持有: " + string.Join("、", ownedHoldings));
 
             if (baseCtx.UsedVouchers.Count > 0)
             {
                 var vNames = baseCtx.UsedVouchers
                     .Select(k => db.Centers.ContainsKey(k) ? db.Centers[k].NameZh : k)
                     .ToList();
-                rep.ActiveEffectsPills.Add("🎟️ 已生效优惠券: " + string.Join("、", vNames));
+                tipLines.Add("优惠券: " + string.Join("、", vNames));
             }
-
-            rep.ActiveEffectsPills.Add(string.Format("♠️ 实时牌组: {0} 张", deckCards.Count));
+            rep.BannerToolTip = string.Join("\n", tipLines);
 
             if (activeEnh.Count > 0)
             {
                 var gateNames = new List<string>();
-                if (activeEnh.Contains("m_glass")) gateNames.Add("玻璃小丑");
-                if (activeEnh.Contains("m_steel")) gateNames.Add("钢铁小丑");
-                if (activeEnh.Contains("m_stone")) gateNames.Add("石头小丑");
-                if (activeEnh.Contains("m_gold")) gateNames.Add("黄金门票");
+                if (activeEnh.Contains("m_glass")) gateNames.Add("玻璃");
+                if (activeEnh.Contains("m_steel")) gateNames.Add("钢铁");
+                if (activeEnh.Contains("m_stone")) gateNames.Add("石头");
+                if (activeEnh.Contains("m_gold")) gateNames.Add("门票");
                 if (activeEnh.Contains("m_lucky")) gateNames.Add("招财猫");
                 if (gateNames.Count > 0)
-                    rep.ActiveEffectsPills.Add("🔓 已自动解锁门控: " + string.Join("/", gateNames));
+                    rep.ActiveEffectsPills.Add("门控: " + string.Join("/", gateNames));
             }
-            if (baseCtx.HasShowman) rep.ActiveEffectsPills.Add("🎪 马戏团演员生效 (允许重复)");
-            if (run.ProbNormal > 1) rep.ActiveEffectsPills.Add("🎲 六六大顺生效 (概率 ×" + run.ProbNormal + ")");
-            if (baseCtx.PoolFlags.Contains("gros_michel_extinct")) rep.ActiveEffectsPills.Add("🍌 卡文迪什已进池");
+            if (baseCtx.HasShowman) rep.ActiveEffectsPills.Add("马戏团");
+            if (run.ProbNormal > 1) rep.ActiveEffectsPills.Add("概率 ×" + run.ProbNormal);
+            if (baseCtx.PoolFlags.Contains("gros_michel_extinct")) rep.ActiveEffectsPills.Add("卡文迪什");
 
             // If we did NOT have live_state/save.jkr PR map (e.g., manual seed lookup), fast-forward cleanly from Ante 1
             if (!hasLivePr)
@@ -1820,7 +1826,7 @@ namespace BalatroAssistant
                 AnnotateBaselineDiff(card, baselineMap, shopAnte, "shop", card.SlotIndex, 0);
             foreach (var qt in run.QueuedTags)
             {
-                var outcome = ResolveSingleSkipTag("⏳ 已跳待触发", qt, curAnte, baseCtx, forecast,
+                var outcome = ResolveSingleSkipTag("待触发", qt, curAnte, baseCtx, forecast,
                     run.BossesUsed, run.OrbitalSmall ?? run.OrbitalBig, run.Dollars);
                 if (outcome == null) continue;
                 rep.PendingQueuedTags.Add(outcome);
@@ -2075,10 +2081,10 @@ namespace BalatroAssistant
                     forecast.TakeTaggedCard(existing);
                 }
             }
-            var outcome = ResolveSingleSkipTag(big ? "若跳大盲" : "若跳小盲、打大盲", key, ante, ctx,
+            var outcome = ResolveSingleSkipTag(big ? "跳大盲" : "跳小盲", key, ante, ctx,
                 forecast, bossesUsed, orbital, dollars);
             if (outcome != null && queued.Contains("tag_double") && key != "tag_double")
-                outcome.SummaryZh += "（双倍标签还会复制该标签）";
+                outcome.SummaryZh = string.IsNullOrEmpty(outcome.SummaryZh) ? "×2" : (outcome.SummaryZh + " · ×2");
             return outcome;
         }
 
@@ -2105,7 +2111,7 @@ namespace BalatroAssistant
                     if (shop.Vouchers.Count == 0) return null;
                     var vDef = shop.Vouchers.Dequeue();
                     res.RewardVoucher = vDef;
-                    res.SummaryZh = string.Format("底注 {0} 商店额外上架【{1}】（{2}）", shop.Ante, vDef.NameZh, ShortDesc(vDef.DescZh));
+                    res.SummaryZh = "底注" + shop.Ante;
                     break;
                 }
                 case "tag_rare":
@@ -2113,11 +2119,14 @@ namespace BalatroAssistant
                 {
                     var card = shop.TakeTaggedCard(tagKey);
                     string rarity = tagKey == "tag_rare" ? "稀有" : "罕见";
-                    res.SummaryZh = string.Format("底注 {0} 商店免费{1}小丑", shop.Ante, rarity);
                     if (card != null)
                     {
                         res.RewardCards.Add(card);
-                        res.SummaryZh += "【" + FormatCardInline(card) + "】";
+                        res.SummaryZh = "底注" + shop.Ante;
+                    }
+                    else
+                    {
+                        res.SummaryZh = "底注" + shop.Ante + " 免费" + rarity;
                     }
                     break;
                 }
@@ -2128,42 +2137,42 @@ namespace BalatroAssistant
                     var c2 = CreateCard("Joker", "jokers", false, 0.0, false, null, "top", ante, clone);
                     res.RewardCards.Add(c1);
                     res.RewardCards.Add(c2);
-                    res.SummaryZh = string.Format("立即获得 2 张普通小丑：【{0}】+【{1}】", FormatCardInline(c1), FormatCardInline(c2));
+                    res.SummaryZh = "";
                     break;
                 }
                 case "tag_charm":
                 {
                     var pack = OpenBoosterPack(db.Centers["p_arcana_mega_1"], ante, clone);
                     res.RewardCards.AddRange(pack.Cards);
-                    res.SummaryZh = "免费超级秘术包(5选2)：" + string.Join(" / ", pack.Cards.Select(FormatCardInline));
+                    res.SummaryZh = "5选2";
                     break;
                 }
                 case "tag_meteor":
                 {
                     var pack = OpenBoosterPack(db.Centers["p_celestial_mega_1"], ante, clone);
                     res.RewardCards.AddRange(pack.Cards);
-                    res.SummaryZh = "免费超级天体包(5选2)：" + string.Join(" / ", pack.Cards.Select(FormatCardInline));
+                    res.SummaryZh = "5选2";
                     break;
                 }
                 case "tag_ethereal":
                 {
                     var pack = OpenBoosterPack(db.Centers["p_spectral_normal_1"], ante, clone);
                     res.RewardCards.AddRange(pack.Cards);
-                    res.SummaryZh = "免费幻灵包(2选1)：" + string.Join(" / ", pack.Cards.Select(FormatCardInline));
+                    res.SummaryZh = "2选1";
                     break;
                 }
                 case "tag_buffoon":
                 {
                     var pack = OpenBoosterPack(db.Centers["p_buffoon_mega_1"], ante, clone);
                     res.RewardCards.AddRange(pack.Cards);
-                    res.SummaryZh = "免费超级小丑包(4选2)：" + string.Join(" / ", pack.Cards.Select(FormatCardInline));
+                    res.SummaryZh = "4选2";
                     break;
                 }
                 case "tag_standard":
                 {
                     var pack = OpenBoosterPack(db.Centers["p_standard_mega_1"], ante, clone);
                     res.RewardCards.AddRange(pack.Cards);
-                    res.SummaryZh = "免费超级标准包(5选2)：" + string.Join(" / ", pack.Cards.Select(FormatCardInline));
+                    res.SummaryZh = "5选2";
                     break;
                 }
                 case "tag_negative":
@@ -2171,11 +2180,17 @@ namespace BalatroAssistant
                 case "tag_holo":
                 case "tag_foil":
                 {
-                    string edName = tagKey == "tag_negative" ? "负片" : tagKey == "tag_polychrome" ? "多彩" : tagKey == "tag_holo" ? "全息" : "闪箔";
+                    string edName = tagKey == "tag_negative" ? "负片" : tagKey == "tag_polychrome" ? "多彩" : tagKey == "tag_holo" ? "镭射" : "闪箔";
                     var hit = shop.TakeTaggedCard(tagKey);
-                    res.SummaryZh = string.Format("底注 {0} 商店下张无版本小丑免费附加【{1}】", shop.Ante, edName);
-                    if (hit != null) res.SummaryZh += " → " + hit.NameZh;
-                    if (hit != null) res.RewardCards.Add(hit);
+                    if (hit != null)
+                    {
+                        res.RewardCards.Add(hit);
+                        res.SummaryZh = "底注" + shop.Ante;
+                    }
+                    else
+                    {
+                        res.SummaryZh = "底注" + shop.Ante + " 免费" + edName;
+                    }
                     break;
                 }
                 case "tag_boss":
@@ -2186,7 +2201,7 @@ namespace BalatroAssistant
                     if (db.Blinds.TryGetValue(nb, out bDef))
                     {
                         res.RerollBoss = bDef;
-                        res.SummaryZh = string.Format("重掷本底注 Boss 为：【{0}】({1})", bDef.NameZh, ShortDesc(bDef.DescZh));
+                        res.SummaryZh = "→ " + bDef.NameZh;
                     }
                     break;
                 }
@@ -2197,29 +2212,41 @@ namespace BalatroAssistant
                         hKey = clone.Pr.PickFromList(VisibleBaseHands, clone.Pr.Pseudoseed("orbital"));
                     string hZh;
                     if (!db.PokerHandsZh.TryGetValue(hKey, out hZh)) hZh = hKey;
-                    res.SummaryZh = string.Format("牌型【{0}】直接连升 3 级", hZh);
+                    res.SummaryZh = hZh + " +3级";
                     break;
                 }
                 case "tag_economy":
                 {
                     int gain = Math.Min(40, Math.Max(0, currentDollars));
-                    res.SummaryZh = string.Format("资金翻倍（当前可 +${0}，上限 $40）", gain);
+                    res.SummaryZh = "+$" + gain;
                     break;
                 }
                 case "tag_investment":
-                    res.SummaryZh = "击败本底注 Boss 盲注后立得 +$25";
+                    res.SummaryZh = "Boss后 +$25";
                     break;
                 case "tag_coupon":
-                    res.SummaryZh = "底注 " + shop.Ante + " 商店初始卡牌与补充包全部免费";
+                    res.SummaryZh = "底注" + shop.Ante + " 首店免费";
                     break;
                 case "tag_d_six":
-                    res.SummaryZh = "底注 " + shop.Ante + " 商店重掷起价变为 $0";
+                    res.SummaryZh = "底注" + shop.Ante + " 重掷$0";
                     break;
                 case "tag_double":
-                    res.SummaryZh = "复制下一个获得的跳过标签（触发双份收益）";
+                    res.SummaryZh = "复制下个标签";
+                    break;
+                case "tag_juggle":
+                    res.SummaryZh = "手牌+3";
+                    break;
+                case "tag_handy":
+                    res.SummaryZh = "出牌+$1";
+                    break;
+                case "tag_garbage":
+                    res.SummaryZh = "剩弃牌+$1";
+                    break;
+                case "tag_skip":
+                    res.SummaryZh = "跳盲+$5";
                     break;
                 default:
-                    res.SummaryZh = ShortDesc(tagDef.DescZh);
+                    res.SummaryZh = "";
                     break;
             }
             return res;
@@ -2236,14 +2263,14 @@ namespace BalatroAssistant
                 if (hit)
                 {
                     string ed = PollEdition("wheel_of_fortune", 1, true, true, wCtx);
-                    o.WheelSequence.Add(string.Format("#{0} ✅{1}", i, EditionZh(ed)));
+                    o.WheelSequence.Add(string.Format("#{0}✅{1}", i, EditionZh(ed)));
                 }
-                else o.WheelSequence.Add(string.Format("#{0} ❌落空", i));
+                else o.WheelSequence.Add(string.Format("#{0}·", i));
             }
 
             var aCtx = baseCtx.Clone();
             for (int i = 1; i <= 4; i++)
-                o.AuraSequence.Add(string.Format("#{0} {1}", i, EditionZh(PollEdition("aura", 1, true, true, aCtx))));
+                o.AuraSequence.Add(string.Format("#{0}{1}", i, EditionZh(PollEdition("aura", 1, true, true, aCtx))));
 
             var jCtx = baseCtx.Clone();
             for (int i = 0; i < 3; i++)
@@ -2256,7 +2283,7 @@ namespace BalatroAssistant
                 eCtx.UsedJokers.Add(c1.Key);
                 var c2 = CreateCard("Tarot", "consumeables", false, null, false, null, "emp", ante, eCtx);
                 eCtx.UsedJokers.Remove(c1.Key);
-                o.Emperors.Add(string.Format("#{0}: {1} + {2}", i, c1.NameZh, c2.NameZh));
+                o.Emperors.Add(string.Format("#{0} {1}+{2}", i, c1.NameZh, c2.NameZh));
             }
 
             var pCtx = baseCtx.Clone();
@@ -2266,7 +2293,7 @@ namespace BalatroAssistant
                 pCtx.UsedJokers.Add(c1.Key);
                 var c2 = CreateCard("Planet", "consumeables", false, null, false, null, "pri", ante, pCtx);
                 pCtx.UsedJokers.Remove(c1.Key);
-                o.Priestesses.Add(string.Format("#{0}: {1} + {2}", i, c1.NameZh, c2.NameZh));
+                o.Priestesses.Add(string.Format("#{0} {1}+{2}", i, c1.NameZh, c2.NameZh));
             }
 
             var wrCtx = baseCtx.Clone();
@@ -2282,20 +2309,20 @@ namespace BalatroAssistant
             {
                 bool mHit = lCtx.Pr.Pseudorandom("lucky_mult") < (o.ProbNormal / 5.0);
                 bool dHit = lCtx.Pr.Pseudorandom("lucky_money") < (o.ProbNormal / 15.0);
-                string tag = (mHit && dHit) ? "✅+20倍率&$20" : mHit ? "✅+20倍率" : dHit ? "💰+$20" : "·";
+                string tag = (mHit && dHit) ? "+20/$20" : mHit ? "+20" : dHit ? "$20" : "·";
                 o.LuckySequence.Add(string.Format("#{0}{1}", i, tag));
             }
 
             for (int i = 1; i <= 6; i++)
             {
                 bool sh = lCtx.Pr.Pseudorandom("glass") < (o.ProbNormal / 4.0);
-                o.GlassSequence.Add(string.Format("#{0}{1}", i, sh ? "💥碎" : "稳"));
+                o.GlassSequence.Add(string.Format("#{0}{1}", i, sh ? "碎" : "·"));
             }
 
             for (int i = 1; i <= 5; i++)
             {
                 bool ex = lCtx.Pr.Pseudorandom("gros_michel") < (o.ProbNormal / 6.0);
-                o.MichelSequence.Add(string.Format("#{0}{1}", i, ex ? "🍌灭绝" : "存活"));
+                o.MichelSequence.Add(string.Format("#{0}{1}", i, ex ? "灭" : "·"));
             }
 
             return o;
@@ -2410,7 +2437,7 @@ namespace BalatroAssistant
             }
             foreach (var p in ad.OnTableBoosters.Concat(ad.Packs))
             {
-                string pLabel = ad.OnTableBoosters.Contains(p) ? "当前桌面包" : ("包#" + p.PackIndex);
+                string pLabel = ad.OnTableBoosters.Contains(p) ? "在售包" : ("包#" + p.PackIndex);
                 foreach (var c in p.Cards)
                 {
                     if (RadarKeys.Contains(c.Key) || c.Edition == "negative" || c.Rarity == 4)
@@ -2740,7 +2767,7 @@ namespace BalatroAssistant
                     var c = tk == "tag_rare"
                         ? CreateCard("Joker", "shop", false, 1.0, false, null, "rta", ante, ctx)
                         : CreateCard("Joker", "shop", false, 0.9, false, null, "uta", ante, ctx);
-                    c.TagNote = "标签免费";
+                    c.TagNote = "免费";
                     c.ForcedTag = tk;
                     c.Cost = 0;
                     ApplyStoreModifyTag(c, tagQueue);
@@ -2795,7 +2822,7 @@ namespace BalatroAssistant
                     card.Edition = ed;
                     card.EditionTag = t;
                     card.Cost = 0;
-                    card.TagNote = "标签赋版";
+                    card.TagNote = "免费";
                     tagQueue.RemoveAt(i);
                     return;
                 }
@@ -2997,25 +3024,6 @@ namespace BalatroAssistant
             return val;
         }
 
-        private static string FormatCardInline(PredictedCard c)
-        {
-            var sb = new StringBuilder(c.NameZh);
-            var tags = new List<string>();
-            if (!string.IsNullOrEmpty(c.Edition)) tags.Add(EditionZh(c.Edition));
-            if (c.Eternal) tags.Add("永恒");
-            if (c.Perishable) tags.Add("易腐");
-            if (c.Rental) tags.Add("租用");
-            if (!string.IsNullOrEmpty(c.Seal)) tags.Add(SealZh(c.Seal));
-            if (tags.Count > 0) sb.Append("[" + string.Join("·", tags) + "]");
-            return sb.ToString();
-        }
-
-        private static string ShortDesc(string desc)
-        {
-            if (string.IsNullOrEmpty(desc)) return "";
-            return desc.Length > 34 ? desc.Substring(0, 34) + "..." : desc;
-        }
-
         private static double GetConfigDouble(Dictionary<string, object> cfg, string k, double defVal)
         {
             return GameDatabase.GetDouble(cfg, k, defVal);
@@ -3025,16 +3033,16 @@ namespace BalatroAssistant
         {
             switch (state)
             {
-                case 1: return "出牌选牌中";
-                case 5: return "商店购物中";
-                case 7: return "盲注选择中";
-                case 8: return "回合结算中";
-                case 9: return "塔罗包选牌中";
-                case 15: return "幻灵包选牌中";
+                case 1: return "出牌";
+                case 5: return "商店";
+                case 7: return "选盲";
+                case 8: return "结算";
+                case 9: return "塔罗包";
+                case 15: return "幻灵包";
                 case 10:
                 case 17:
-                case 18: return "开包选牌中";
-                default: return "对局进行中";
+                case 18: return "开包";
+                default: return "对局";
             }
         }
     }

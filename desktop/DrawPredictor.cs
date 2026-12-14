@@ -59,10 +59,10 @@ namespace BalatroAssistant
 
         private static DrawQueue Deal(List<DeckCardState> pile, int size)
         {
-            if (pile == null) return new DrawQueue { Status = "等待实时牌堆" };
+            if (pile == null) return new DrawQueue { Status = "待同步" };
             return new DrawQueue
             {
-                Status = pile.Count == 0 ? "牌堆为空" : "预计",
+                Status = pile.Count == 0 ? "空" : "预计",
                 Hand = pile.Take(size).ToList(),
                 Remaining = pile.Skip(size).ToList()
             };
@@ -101,7 +101,7 @@ namespace BalatroAssistant
             {
                 var live = LiveQueue(deck, current, current.InHandPack);
                 if (current.InHandPack)
-                    ad.ActivePackDraw = live ?? new DrawQueue { Live = true, Status = "等待实时牌堆" };
+                    ad.ActivePackDraw = live ?? new DrawQueue { Live = true, Status = "待同步" };
                 var pile = live == null ? null : live.Remaining.Concat(live.Hand).ToList();
                 // Leaving the shop and immediately skipping does not shuffle or buy any packs.
                 if (atBig) bigPile = pile;
@@ -155,7 +155,7 @@ namespace BalatroAssistant
                 if (playing && (state == "Current" || (state == null && run.BlindOn == blind)))
                 {
                     // nr has already advanced. Do not consume a second shuffle.
-                    var live = LiveQueue(deck, run) ?? new DrawQueue { Live = true, Status = "等待实时牌堆" };
+                    var live = LiveQueue(deck, run) ?? new DrawQueue { Live = true, Status = "待同步" };
                     live.Blind = blind;
                     ad.DrawQueues.Add(live);
                     continue;

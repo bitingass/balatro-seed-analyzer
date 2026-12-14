@@ -94,9 +94,9 @@ namespace BalatroAssistant
                 sb.AppendLine("  Boss: " + (a1.Boss != null ? a1.Boss.NameZh : "-"));
                 sb.AppendLine("  Voucher: " + (a1.Voucher != null ? a1.Voucher.NameZh : "-"));
                 if (a1.SmallTagOutcome != null)
-                    sb.AppendLine("  SmallTag: " + a1.SmallTagOutcome.TagDef.NameZh + " -> " + a1.SmallTagOutcome.SummaryZh);
+                    sb.AppendLine("  SmallTag: " + FormatTagForVerify(a1.SmallTagOutcome));
                 if (a1.BigTagOutcome != null)
-                    sb.AppendLine("  BigTag: " + a1.BigTagOutcome.TagDef.NameZh + " -> " + a1.BigTagOutcome.SummaryZh);
+                    sb.AppendLine("  BigTag: " + FormatTagForVerify(a1.BigTagOutcome));
                 sb.AppendLine("  Shop 1..5: " + string.Join(", ", a1.ShopQueue.Take(5).Select(c => c.NameZh)));
             }
 
@@ -117,10 +117,20 @@ namespace BalatroAssistant
             var vlA1 = vlRep.Antes[0];
             sb.AppendLine("VL9HS5G1 Check:");
             sb.AppendLine("  Voucher: " + vlA1.Voucher.NameZh);
-            sb.AppendLine("  SmallTag: " + vlA1.SmallTagOutcome.TagDef.NameZh + " -> " + vlA1.SmallTagOutcome.SummaryZh);
-            sb.AppendLine("  BigTag: " + vlA1.BigTagOutcome.TagDef.NameZh + " -> " + vlA1.BigTagOutcome.SummaryZh);
+            sb.AppendLine("  SmallTag: " + FormatTagForVerify(vlA1.SmallTagOutcome));
+            sb.AppendLine("  BigTag: " + FormatTagForVerify(vlA1.BigTagOutcome));
 
             File.WriteAllText(outPath, sb.ToString(), Encoding.UTF8);
+        }
+
+        private static string FormatTagForVerify(SkipTagOutcome t)
+        {
+            if (t == null) return "-";
+            var extra = new List<string>();
+            if (!string.IsNullOrEmpty(t.SummaryZh)) extra.Add(t.SummaryZh);
+            if (t.RewardVoucher != null) extra.Add(t.RewardVoucher.NameZh);
+            if (t.RewardCards.Count > 0) extra.Add(string.Join("/", t.RewardCards.Select(c => c.NameZh)));
+            return t.TagDef.NameZh + (extra.Count > 0 ? (" -> " + string.Join(" ", extra)) : "");
         }
     }
 }
