@@ -33,7 +33,7 @@
 打开 `BalatroAssistant.exe` 后，程序会自动检测是否缺少实时同步组件（[Lovely](https://github.com/ethangreen-dev/lovely-injector) `v0.10.0` 与同步补丁）：
 
 1. 点击顶部提示条中的 **「一键安装全部」**（若之前已装过 Lovely 或其他小丑牌 Mod，会自动跳过 Lovely，只安装同步补丁）。
-   - 纯离线写入，无需联网下载；若未自动定位到游戏目录，会弹窗让你选择一次 `Balatro.exe`。
+   - 纯离线写入，无需联网下载；内嵌的静音版 Lovely `v0.10.0` 默认**不会弹出黑色控制台窗口**（如需调试可加启动项 `--console`）；若未自动定位到游戏目录，会弹窗让你选择一次 `Balatro.exe`。
 2. **重启 Balatro 即可生效**。补丁仅在本地读取对局状态与记录历史种子，不改动游戏玩法，也不影响原版存档。
 
 ### 3. 界面操作说明
@@ -74,7 +74,8 @@
 │   ├── ModInstaller.cs           # Steam 路径查找、内嵌 Lovely v0.10.0 与补丁一键安装
 │   └── Program.cs                # 入口与 --verify 自检模式
 ├── mod/SeedHistory/lovely.toml   # Lovely 实时快照与种子历史补丁
-├── vendor/lovely/                # 官方 Lovely v0.10.0 Windows 发行包及 MIT 许可证
+├── vendor/lovely/                # 静音版 Lovely v0.10.0 Windows 发行包及 MIT 许可证
+├── .github/workflows/            # 静音版 Lovely 的可复现自动构建工作流
 ├── data/gamedata.json            # 从游戏客户端提取的基础数据与中英文本地化
 ├── scripts/
 │   ├── build.sh                  # 编译、运行回归测试并输出 EXE
@@ -109,4 +110,4 @@ python3 scripts/extract_gamedata.py --exe <Balatro.exe路径> --output data/game
 
 ### 第三方组件许可
 
-本程序内置了官方发布的 [lovely-injector](https://github.com/ethangreen-dev/lovely-injector) `v0.10.0`（`winmm.dll`）用于离线一键安装，遵循其原始 MIT 许可证（详见 [vendor/lovely/LICENSE](vendor/lovely/LICENSE)）。
+本程序内置了基于官方 [lovely-injector](https://github.com/ethangreen-dev/lovely-injector) `v0.10.0`（MIT 许可证，详见 [vendor/lovely/LICENSE](vendor/lovely/LICENSE)）编译的静音版 `winmm.dll`，仅修改了 `crates/lovely-win/src/lib.rs` 中默认关闭控制台窗口的一行判断（可通过 `.github/workflows/build-silent-lovely.yml` 复现构建）。

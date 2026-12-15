@@ -477,7 +477,7 @@ namespace BalatroAssistant
         {
             var st = ModPatchInstaller.Inspect(appDataDir, balatroExePath);
             bool needPatch = st.State == PatchInstallState.Missing || st.State == PatchInstallState.Outdated;
-            bool needLovely = !st.LovelyDllDetected && !st.LiveStateExists;
+            bool needLovely = st.GameDirFound ? !st.LovelyDllDetected : !st.LiveStateExists;
 
             if (!justInstalled && string.IsNullOrEmpty(errorMsg) && !needPatch && !needLovely)
             {
