@@ -20,25 +20,30 @@
 
 ## 快速上手
 
-### 1. 下载运行
+### 1. 下载并运行
 
-前往 [Releases](https://github.com/bitingass/balatro-seed-analyzer/releases) 下载 `BalatroAssistant.exe` 直接运行即可。
+前往 [Releases](https://github.com/bitingass/balatro-seed-analyzer/releases) 下载 `BalatroAssistant.exe` 双击运行即可。
 
-- 推荐将 `BalatroAssistant.exe` 放在 `Balatro.exe` 同目录，程序会直接加载同目录的原版卡图（放在其他目录也会自动查找常见 Steam 安装路径）。
+- 推荐把它放到 Balatro 游戏安装目录（和 `Balatro.exe` 在一起），这样可以直接显示原版高清卡图；在 Steam 里右键 **Balatro → 管理 → 浏览本地文件** 即可打开该目录。
 
-### 2. 安装实时同步补丁（推荐）
+### 2. 开启实时同步与历史记录（可选，推荐）
 
-如已安装 [Lovely](https://github.com/ethangreen-dev/lovely-injector)，将仓库中的 [mod/SeedHistory/lovely.toml](mod/SeedHistory/lovely.toml) 复制到：
+不装任何插件直接运行也能用（通过读取游戏原版存档），但只有在切回合等存档时机才会刷新，而且无法自动保存打过的历史种子。
 
-```text
-%APPDATA%\Balatro\Mods\SeedHistory\lovely.toml
-```
+如果你希望**每一步操作（买牌、重掷、开包、出牌、跳盲）都实时同步**，并**自动记录历史种子**，只需按下面步骤装好同步补丁：
 
-重启游戏生效。该补丁仅做两件轻量本地记录：
-1. 导出实时牌局快照 `%APPDATA%\Balatro\live_state.json`，实现低延迟自动跟随与重算。
-2. 自动将每次开局/结算种子追加记录到 `%APPDATA%\Balatro\seed_history.txt`。
-
-> 未安装补丁时，助手仍可读取游戏本地 `save.jkr` 存档进行同步，但实时性与手牌/历史记录不如补丁完整。
+1. **安装模组加载器 Lovely**（如果之前装过其他小丑牌 Mod，可跳过此步）
+   - 打开 [Lovely Releases](https://github.com/ethangreen-dev/lovely-injector/releases)，下载 Windows 版压缩包 `lovely-x86_64-pc-windows-msvc.zip`。
+   - 将压缩包里的 `.dll` 文件（新版为 `winmm.dll`，旧版为 `version.dll`）解压到 Balatro 游戏安装目录（与 `Balatro.exe` 同目录）。
+2. **放入同步补丁文件**
+   - 点击下载 [lovely.toml](https://raw.githubusercontent.com/bitingass/balatro-seed-analyzer/main/mod/SeedHistory/lovely.toml)（在打开的页面按 `Ctrl + S` 保存，确保文件名是 `lovely.toml`）。
+   - 按快捷键 `Win + R`，输入 `%APPDATA%\Balatro` 后回车，打开游戏存档目录。
+   - 在该目录下依次进入或新建 `Mods\SeedHistory` 文件夹，将 `lovely.toml` 放进去，最终位置如下：
+     ```text
+     %APPDATA%\Balatro\Mods\SeedHistory\lovely.toml
+     ```
+3. **重启游戏**
+   - 重新打开 Balatro 即可生效。该补丁仅在本地读取对局状态和记录历史种子，不改动游戏玩法，也不会影响原版存档。
 
 ### 3. 界面操作说明
 
