@@ -472,6 +472,14 @@ internal static class DesktopTests
 
         st = ModPatchInstaller.Inspect(appDir, Path.Combine(root, "nonexistent", "Balatro.exe"));
         Check(!st.GameDirFound && !st.LovelyDllDetected, "Missing game exe should set GameDirFound=false");
+
+        using (var iconStream = typeof(GameDatabase).Assembly.GetManifestResourceStream("app.ico"))
+        {
+            Check(iconStream != null, "Embedded app.ico missing");
+            byte[] hdr = new byte[4];
+            Check(iconStream.Read(hdr, 0, 4) == 4 && hdr[0] == 0 && hdr[1] == 0 && hdr[2] == 1 && hdr[3] == 0,
+                  "Embedded app.ico header invalid");
+        }
     }
 
     public static int Main()

@@ -25,6 +25,7 @@
 前往 [Releases](https://github.com/bitingass/balatro-seed-analyzer/releases) 下载 `BalatroAssistant.exe` 双击运行即可。
 
 - 程序会自动查找 Steam 中的 Balatro 游戏目录并加载原版高清卡图（也可以直接放在 `Balatro.exe` 同目录）。
+- 首次从 GitHub 下载运行如弹出 Windows「未知发布者」安全提示，点 **「更多信息 → 仍要运行」**（或右键文件 → 属性 → 勾选 **解除锁定**）即可；未购买商业 CA 代码签名证书的开源桌面程序都会出现此提示。
 
 ### 2. 一键开启实时同步与历史记录（推荐）
 
@@ -68,6 +69,9 @@
 .
 ├── BalatroAssistant.exe          # 预编译好的 Windows 可执行文件
 ├── desktop/                      # Windows WPF 桌面端源码（C# 5 / .NET Framework 4.8）
+│   ├── AssemblyInfo.cs           # Win32 版本与产品元数据
+│   ├── app.ico                   # 多分辨率程序图标
+│   ├── app.manifest              # Windows 兼容与 asInvoker 权限清单
 │   ├── BalatroEngine.cs          # LuaJIT PRNG 复现、存档/快照读取、决策预测引擎
 │   ├── DrawPredictor.cs          # 盲注与补充包手牌/抽牌队列推演
 │   ├── MainWindow.cs             # WPF 界面、贴图裁剪与虚拟化时间线

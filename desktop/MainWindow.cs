@@ -289,6 +289,8 @@ namespace BalatroAssistant
             sprites = new SpriteAtlasManager(balatroExe);
 
             Title = "小丑牌决策助手";
+            var appIcon = LoadAppIcon();
+            if (appIcon != null) Icon = appIcon;
             Width = 700;
             Height = Math.Min(960, SystemParameters.WorkArea.Height - 30);
             MinWidth = 480;
@@ -1868,6 +1870,32 @@ namespace BalatroAssistant
                 FontSize = 11.5,
                 Cursor = Cursors.Hand
             };
+        }
+
+        private static ImageSource LoadAppIcon()
+        {
+            try
+            {
+                var asm = typeof(MainWindow).Assembly;
+                using (var stream = asm.GetManifestResourceStream("app.ico"))
+                {
+                    if (stream == null) return null;
+                    using (var ms = new MemoryStream())
+                    {
+                        stream.CopyTo(ms);
+                        ms.Position = 0;
+                        var decoder = new IconBitmapDecoder(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                        if (decoder.Frames.Count > 0)
+                        {
+                            var frame = decoder.Frames.OrderByDescending(f => f.PixelWidth).First();
+                            frame.Freeze();
+                            return frame;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return null;
         }
 
         private static Brush BrushHex(string hex)
