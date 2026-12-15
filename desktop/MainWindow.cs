@@ -25,9 +25,21 @@ namespace BalatroAssistant
 
         public SpriteAtlasManager(string balatroExePath)
         {
-            if (!File.Exists(balatroExePath)) return;
+            Load(balatroExePath);
+        }
+
+        public bool HasSheets
+        {
+            get { return sheets.Count > 0; }
+        }
+
+        public void Load(string balatroExePath)
+        {
+            if (string.IsNullOrEmpty(balatroExePath) || !File.Exists(balatroExePath)) return;
             try
             {
+                sheets.Clear();
+                cropCache.Clear();
                 LoadSheetsFromExeZip(balatroExePath);
             }
             catch { }
@@ -230,7 +242,7 @@ namespace BalatroAssistant
         private readonly DecisionAnalyzer analyzer;
         private readonly SpriteAtlasManager sprites;
         private readonly string appDataDir;
-        private readonly string balatroExePath;
+        private string balatroExePath;
 
         private readonly DispatcherTimer pollTimer;
         private readonly DispatcherTimer searchDebounceTimer;
@@ -464,15 +476,15 @@ namespace BalatroAssistant
         private void RefreshPatchNotice(bool justInstalled, string errorMsg)
         {
             var st = ModPatchInstaller.Inspect(appDataDir, balatroExePath);
-            bool missingLovely = st.GameDirFound && !st.LovelyDllDetected && !st.LiveStateExists;
             bool needPatch = st.State == PatchInstallState.Missing || st.State == PatchInstallState.Outdated;
+            bool needLovely = !st.LovelyDllDetected && !st.LiveStateExists;
 
-            if (!justInstalled && string.IsNullOrEmpty(errorMsg) && !needPatch && !missingLovely)
+            if (!justInstalled && string.IsNullOrEmpty(errorMsg) && !needPatch && !needLovely)
             {
                 patchNoticeBar.Visibility = Visibility.Collapsed;
                 return;
             }
-            if (st.State == PatchInstallState.Unavailable && !missingLovely && string.IsNullOrEmpty(errorMsg))
+            if (st.State == PatchInstallState.Unavailable && !needLovely && string.IsNullOrEmpty(errorMsg))
             {
                 patchNoticeBar.Visibility = Visibility.Collapsed;
                 return;
@@ -483,7 +495,7 @@ namespace BalatroAssistant
                 patchNoticeBar.Background = BrushHex("#2B161A");
                 patchNoticeBar.BorderBrush = BrushHex("#7F1D1D");
             }
-            else if (justInstalled)
+            else if (justInstalled && !needPatch && !needLovely)
             {
                 patchNoticeBar.Background = BrushHex("#152D24");
                 patchNoticeBar.BorderBrush = BrushHex("#2E6B55");
@@ -498,24 +510,27 @@ namespace BalatroAssistant
             var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(actions, Dock.Right);
 
-            if (needPatch)
+            if (needPatch || (needLovely && st.HasEmbeddedLovely))
             {
-                var btnInstall = MakeToolbarButton(
-                    st.State == PatchInstallState.Outdated ? "一键更新补丁" : "一键安装补丁",
-                    true);
+                string btnLabel;
+                if (needPatch && needLovely && st.HasEmbeddedLovely)
+                    btnLabel = "一键安装全部";
+                else if (needPatch)
+                    btnLabel = st.State == PatchInstallState.Outdated ? "一键更新补丁" : "一键安装补丁";
+                else
+                    btnLabel = st.GameDirFound ? "一键安装 Lovely" : "选择游戏安装 Lovely";
+
+                var btnInstall = MakeToolbarButton(btnLabel, true);
                 btnInstall.Height = 24;
                 btnInstall.Margin = new Thickness(8, 0, 0, 0);
-                btnInstall.ToolTip = "写入到 " + st.TargetPath;
-                btnInstall.Click += (s, e) =>
-                {
-                    string err;
-                    bool ok = ModPatchInstaller.Install(appDataDir, out err);
-                    RefreshPatchNotice(ok, err);
-                };
+                btnInstall.ToolTip = needLovely && st.HasEmbeddedLovely
+                    ? string.Format("Lovely v{0} ({1}) + 同步补丁", ModPatchInstaller.LovelyVersion, ModPatchInstaller.LovelyDllName)
+                    : ("写入到 " + st.TargetPath);
+                btnInstall.Click += (s, e) => RunOneClickInstall(st, needPatch, needLovely && st.HasEmbeddedLovely);
                 actions.Children.Add(btnInstall);
             }
 
-            if (missingLovely)
+            if (needLovely && !st.HasEmbeddedLovely)
             {
                 var btnLovely = MakeToolbarButton("下载 Lovely", false);
                 btnLovely.Height = 24;
@@ -543,30 +558,39 @@ namespace BalatroAssistant
             Brush msgFg;
             if (!string.IsNullOrEmpty(errorMsg))
             {
-                msg = "补丁写入失败: " + errorMsg;
+                msg = "安装失败: " + errorMsg;
                 msgFg = BrushHex("#FECACA");
             }
-            else if (justInstalled)
+            else if (justInstalled && !needPatch && !needLovely)
             {
-                msg = missingLovely
-                    ? "✅ 补丁已写入，安装 Lovely 后重启游戏生效"
-                    : "✅ 补丁已写入，重启 Balatro 生效";
+                msg = "✅ 安装完成，重启 Balatro 生效";
                 msgFg = AccentGreen;
+            }
+            else if (justInstalled && needLovely)
+            {
+                msg = "✅ 补丁已写入，还需选择 Balatro.exe 安装 Lovely";
+                msgFg = BrushHex("#FDE68A");
             }
             else if (st.State == PatchInstallState.Missing)
             {
-                msg = missingLovely ? "未安装实时补丁与 Lovely" : "未安装实时同步补丁";
+                msg = needLovely
+                    ? string.Format("未安装实时同步组件（Lovely v{0} + 补丁）", ModPatchInstaller.LovelyVersion)
+                    : "未安装实时同步补丁";
                 msgFg = BrushHex("#FDE68A");
             }
             else if (st.State == PatchInstallState.Outdated)
             {
                 string ver = !string.IsNullOrEmpty(st.EmbeddedVersion) ? (" v" + st.EmbeddedVersion) : "";
-                msg = "实时补丁可更新" + ver;
+                msg = needLovely
+                    ? ("补丁可更新" + ver + "，且未检测到 Lovely")
+                    : ("实时补丁可更新" + ver);
                 msgFg = BrushHex("#FDE68A");
             }
             else
             {
-                msg = "未检测到 Lovely（实时同步需要）";
+                msg = st.GameDirFound
+                    ? string.Format("未安装 Lovely（v{0}）", ModPatchInstaller.LovelyVersion)
+                    : "未找到游戏目录，可手动选择以安装 Lovely";
                 msgFg = BrushHex("#FDE68A");
             }
 
@@ -582,6 +606,60 @@ namespace BalatroAssistant
 
             patchNoticeBar.Child = bar;
             patchNoticeBar.Visibility = Visibility.Visible;
+        }
+
+        private void RunOneClickInstall(ModPatchStatus st, bool installPatch, bool installLovely)
+        {
+            bool anyOk = false;
+            string err = null;
+
+            if (installPatch)
+            {
+                if (!ModPatchInstaller.Install(appDataDir, out err))
+                {
+                    RefreshPatchNotice(false, err);
+                    return;
+                }
+                anyOk = true;
+            }
+
+            if (installLovely)
+            {
+                string gameDir = st.GameDir;
+                if (string.IsNullOrEmpty(gameDir) || !Directory.Exists(gameDir))
+                {
+                    var dlg = new Microsoft.Win32.OpenFileDialog
+                    {
+                        Title = "请选择 Balatro.exe（用于安装 Lovely）",
+                        Filter = "Balatro.exe|Balatro.exe|所有程序 (*.exe)|*.exe",
+                        FileName = "Balatro.exe",
+                        CheckFileExists = true
+                    };
+                    bool? picked = dlg.ShowDialog(this);
+                    if (picked != true || string.IsNullOrEmpty(dlg.FileName))
+                    {
+                        RefreshPatchNotice(anyOk, null);
+                        return;
+                    }
+                    balatroExePath = dlg.FileName;
+                    gameDir = Path.GetDirectoryName(balatroExePath);
+                    if (!sprites.HasSheets)
+                    {
+                        sprites.Load(balatroExePath);
+                        lastBannerKey = "";
+                        if (displayedReport != null) RenderReport(displayedReport);
+                    }
+                }
+
+                if (!ModPatchInstaller.InstallLovely(gameDir, out err))
+                {
+                    RefreshPatchNotice(anyOk, err);
+                    return;
+                }
+                anyOk = true;
+            }
+
+            RefreshPatchNotice(anyOk, null);
         }
 
         private void BeginMiddleDrag(object sender, MouseButtonEventArgs e)

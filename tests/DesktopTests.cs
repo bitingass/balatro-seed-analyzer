@@ -444,15 +444,31 @@ internal static class DesktopTests
               "Expected outdated patch when content differs");
 
         Check(ModPatchInstaller.Install(appDir, out err) && err == null, "Patch update failed: " + err);
-        File.WriteAllText(Path.Combine(gameDir, "winmm.dll"), "dll");
+        Check(ModPatchInstaller.HasEmbeddedLovely(), "Embedded lovely-win.zip missing");
+
+        Check(ModPatchInstaller.InstallLovely(gameDir, out err) && err == null, "Lovely install failed: " + err);
+        string winmmPath = Path.Combine(gameDir, ModPatchInstaller.LovelyDllName);
+        Check(File.Exists(winmmPath) && !File.Exists(winmmPath + ".tmp"), "winmm.dll missing or tmp left behind");
+        byte[] dllHeader = File.ReadAllBytes(winmmPath);
+        Check(dllHeader.Length > 1000000 && dllHeader[0] == 0x4D && dllHeader[1] == 0x5A,
+              "Extracted winmm.dll is not a valid PE binary");
+
         st = ModPatchInstaller.Inspect(appDir, fakeExe);
-        Check(st.State == PatchInstallState.UpToDate && st.LovelyDllDetected,
+        Check(st.State == PatchInstallState.UpToDate && st.LovelyDllDetected && st.HasEmbeddedLovely,
               "Expected winmm.dll detection and up-to-date patch");
 
-        File.Delete(Path.Combine(gameDir, "winmm.dll"));
+        // Legacy version.dll must be respected without creating a conflicting winmm.dll
+        File.Delete(winmmPath);
         File.WriteAllText(Path.Combine(gameDir, "version.dll"), "dll");
         st = ModPatchInstaller.Inspect(appDir, fakeExe);
         Check(st.LovelyDllDetected, "Expected legacy version.dll detection");
+        Check(ModPatchInstaller.InstallLovely(gameDir, out err) && !File.Exists(winmmPath),
+              "InstallLovely must not write winmm.dll when legacy version.dll already exists");
+
+        var libs = ModPatchInstaller.ParseSteamLibraryPaths(
+            "\"libraryfolders\"\n{\n\"0\"\n{\n\"path\" \"C:\\\\Program Files (x86)\\\\Steam\"\n}\n\"1\"\n{\n\"path\" \"F:\\\\steam\"\n}\n}");
+        Check(libs.Count == 2 && libs[0] == @"C:\Program Files (x86)\Steam" && libs[1] == @"F:\steam",
+              "Steam libraryfolders.vdf parsing failed");
 
         st = ModPatchInstaller.Inspect(appDir, Path.Combine(root, "nonexistent", "Balatro.exe"));
         Check(!st.GameDirFound && !st.LovelyDllDetected, "Missing game exe should set GameDirFound=false");

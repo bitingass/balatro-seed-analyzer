@@ -24,22 +24,19 @@
 
 前往 [Releases](https://github.com/bitingass/balatro-seed-analyzer/releases) 下载 `BalatroAssistant.exe` 双击运行即可。
 
-- 推荐把它放到 Balatro 游戏安装目录（和 `Balatro.exe` 在一起），这样可以直接显示原版高清卡图；在 Steam 里右键 **Balatro → 管理 → 浏览本地文件** 即可打开该目录。
+- 程序会自动查找 Steam 中的 Balatro 游戏目录并加载原版高清卡图（也可以直接放在 `Balatro.exe` 同目录）。
 
-### 2. 开启实时同步与历史记录（可选，推荐）
+### 2. 一键开启实时同步与历史记录（推荐）
 
-不装任何插件直接运行也能用（通过读取游戏原版存档），但只有在切回合等存档时机才会刷新，而且无法自动保存打过的历史种子。
+直接运行也能通过游戏原版存档工作，但只在切回合等存档时机刷新，且不会保存打过的历史种子。
 
-如果你希望**每一步操作（买牌、重掷、开包、出牌、跳盲）都实时同步**，并**自动记录历史种子**，只需两步：
+打开 `BalatroAssistant.exe` 后，程序会自动检测是否缺少实时同步组件（[Lovely](https://github.com/ethangreen-dev/lovely-injector) `v0.10.0` 与同步补丁）：
 
-1. **安装模组加载器 Lovely**（如果之前装过其他小丑牌 Mod，可跳过此步）
-   - 打开 [Lovely Releases](https://github.com/ethangreen-dev/lovely-injector/releases)，下载 Windows 版压缩包 `lovely-x86_64-pc-windows-msvc.zip`。
-   - 将压缩包里的 `.dll` 文件（新版为 `winmm.dll`，旧版为 `version.dll`）解压到 Balatro 游戏安装目录（与 `Balatro.exe` 同目录）。
-2. **一键写入同步补丁并重启游戏**
-   - 直接打开 `BalatroAssistant.exe`，程序启动时会自动检测补丁状态；如未安装或有新版本，顶部会出现提示条，点击 **「一键安装补丁」**（或 **「一键更新补丁」**）即可自动写入 `%APPDATA%\Balatro\Mods\SeedHistory\lovely.toml`。
-   - 重启 Balatro 即可生效（补丁仅在本地读取对局状态与记录历史种子，不改动游戏玩法，也不影响原版存档）。
+1. 点击顶部提示条中的 **「一键安装全部」**（若之前已装过 Lovely 或其他小丑牌 Mod，会自动跳过 Lovely，只安装同步补丁）。
+   - 纯离线写入，无需联网下载；若未自动定位到游戏目录，会弹窗让你选择一次 `Balatro.exe`。
+2. **重启 Balatro 即可生效**。补丁仅在本地读取对局状态与记录历史种子，不改动游戏玩法，也不影响原版存档。
 
-> 也可以从 [Releases](https://github.com/bitingass/balatro-seed-analyzer/releases) 附件手动下载 `lovely.toml`，按 `Win + R` 输入 `%APPDATA%\Balatro` 打开存档目录后放入 `Mods\SeedHistory\lovely.toml`。
+> 如需手动安装，也可从 [Releases](https://github.com/bitingass/balatro-seed-analyzer/releases) 附件单独下载 `lovely.toml`，放入 `%APPDATA%\Balatro\Mods\SeedHistory\lovely.toml`。
 
 ### 3. 界面操作说明
 
@@ -76,9 +73,10 @@
 │   ├── BalatroEngine.cs          # LuaJIT PRNG 复现、存档/快照读取、决策预测引擎
 │   ├── DrawPredictor.cs          # 盲注与补充包手牌/抽牌队列推演
 │   ├── MainWindow.cs             # WPF 界面、贴图裁剪与虚拟化时间线
-│   ├── ModInstaller.cs           # 内嵌 lovely.toml 检测与一键写入
+│   ├── ModInstaller.cs           # Steam 路径查找、内嵌 Lovely v0.10.0 与补丁一键安装
 │   └── Program.cs                # 入口与 --verify 自检模式
 ├── mod/SeedHistory/lovely.toml   # Lovely 实时快照与种子历史补丁
+├── vendor/lovely/                # 官方 Lovely v0.10.0 Windows 发行包及 MIT 许可证
 ├── data/gamedata.json            # 从游戏客户端提取的基础数据与中英文本地化
 ├── scripts/
 │   ├── build.sh                  # 编译、运行回归测试并输出 EXE
@@ -94,7 +92,7 @@
 bash scripts/build.sh
 ```
 
-脚本会通过 WSL 互操作调用 Windows `.NET Framework 4.8` 的 `csc.exe` 与 WPF 程序集，将 `data/gamedata.json` 与 `mod/SeedHistory/lovely.toml` 嵌入程序集，并在全部回归测试通过后自动更新根目录的 `BalatroAssistant.exe`。
+脚本会通过 WSL 互操作调用 Windows `.NET Framework 4.8` 的 `csc.exe` 与 WPF 程序集，将 `data/gamedata.json`、`mod/SeedHistory/lovely.toml` 与 `vendor/lovely/lovely-x86_64-pc-windows-msvc.zip` 嵌入程序集，并在全部回归测试通过后自动更新根目录的 `BalatroAssistant.exe`。
 
 ### 提取游戏基础数据
 
@@ -109,4 +107,8 @@ python3 scripts/extract_gamedata.py --exe <Balatro.exe路径> --output data/game
 桌面程序支持通过 Windows 环境变量自定义路径：
 
 - `BALATRO_APPDATA`：指定 Balatro 存档目录（默认 `%APPDATA%\Balatro`）
-- `BALATRO_EXE`：指定 `Balatro.exe` 路径（用于读取内置原版贴图）
+- `BALATRO_EXE`：指定 `Balatro.exe` 路径（用于读取内置原版贴图与安装 Lovely）
+
+### 第三方组件许可
+
+本程序内置了官方发布的 [lovely-injector](https://github.com/ethangreen-dev/lovely-injector) `v0.10.0`（`winmm.dll`）用于离线一键安装，遵循其原始 MIT 许可证（详见 [vendor/lovely/LICENSE](vendor/lovely/LICENSE)）。

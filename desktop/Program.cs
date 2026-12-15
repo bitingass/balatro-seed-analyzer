@@ -31,21 +31,7 @@ namespace BalatroAssistant
 
         private static string FindBalatroExe()
         {
-            var configured = Environment.GetEnvironmentVariable("BALATRO_EXE");
-            if (!string.IsNullOrWhiteSpace(configured)) return configured;
-            string[] candidates = new[]
-            {
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Balatro.exe"),
-                @"F:\steam\steamapps\common\Balatro\Balatro.exe",
-                @"C:\Program Files (x86)\Steam\steamapps\common\Balatro\Balatro.exe",
-                @"D:\SteamLibrary\steamapps\common\Balatro\Balatro.exe",
-                @"E:\SteamLibrary\steamapps\common\Balatro\Balatro.exe",
-                @"F:\SteamLibrary\steamapps\common\Balatro\Balatro.exe",
-                @"G:\SteamLibrary\steamapps\common\Balatro\Balatro.exe"
-            };
-            foreach (string c in candidates)
-                if (File.Exists(c)) return c;
-            return candidates[0];
+            return ModPatchInstaller.FindBalatroExe();
         }
 
         [STAThread]
