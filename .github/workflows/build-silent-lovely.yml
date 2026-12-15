@@ -1,0 +1,52 @@
+name: Build Silent Lovely (v0.10.0)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout upstream lovely-injector v0.10.0
+        uses: actions/checkout@v4
+        with:
+          repository: ethangreen-dev/lovely-injector
+          ref: v0.10.0
+          submodules: recursive
+
+      - name: Patch lovely-win to disable console by default
+        shell: pwsh
+        run: |
+          $file = "crates/lovely-win/src/lib.rs"
+          $src = Get-Content -Raw -Path $file
+          $old = 'if !args.contains(&"--disable-console".to_string()) {'
+          $new = 'if args.contains(&"--console".to_string()) || args.contains(&"--enable-console".to_string()) {'
+          if (-not $src.Contains($old)) {
+            throw "Expected AllocConsole guard not found in $file"
+          }
+          $updated = $src.Replace($old, $new)
+          [System.IO.File]::WriteAllText((Resolve-Path $file), $updated, (New-Object System.Text.UTF8Encoding($false)))
+          git diff -- crates/lovely-win/src/lib.rs
+
+      - name: Setup Rust nightly toolchain
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          target: x86_64-pc-windows-msvc
+
+      - name: Build lovely-win (winmm.dll)
+        run: cargo build --target x86_64-pc-windows-msvc --package lovely-win --release
+
+      - name: Package zip
+        shell: pwsh
+        run: |
+          cd target/x86_64-pc-windows-msvc/release
+          7z a -tzip lovely-x86_64-pc-windows-msvc.zip winmm.dll
+          Get-FileHash winmm.dll, lovely-x86_64-pc-windows-msvc.zip -Algorithm SHA256
+          Move-Item -Force lovely-x86_64-pc-windows-msvc.zip "${{ github.workspace }}/lovely-x86_64-pc-windows-msvc.zip"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lovely-silent-v0.10.0-win
+          path: lovely-x86_64-pc-windows-msvc.zip
+          retention-days: 30
