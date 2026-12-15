@@ -30,20 +30,16 @@
 
 不装任何插件直接运行也能用（通过读取游戏原版存档），但只有在切回合等存档时机才会刷新，而且无法自动保存打过的历史种子。
 
-如果你希望**每一步操作（买牌、重掷、开包、出牌、跳盲）都实时同步**，并**自动记录历史种子**，只需按下面步骤装好同步补丁：
+如果你希望**每一步操作（买牌、重掷、开包、出牌、跳盲）都实时同步**，并**自动记录历史种子**，只需两步：
 
 1. **安装模组加载器 Lovely**（如果之前装过其他小丑牌 Mod，可跳过此步）
    - 打开 [Lovely Releases](https://github.com/ethangreen-dev/lovely-injector/releases)，下载 Windows 版压缩包 `lovely-x86_64-pc-windows-msvc.zip`。
    - 将压缩包里的 `.dll` 文件（新版为 `winmm.dll`，旧版为 `version.dll`）解压到 Balatro 游戏安装目录（与 `Balatro.exe` 同目录）。
-2. **放入同步补丁文件**
-   - 点击下载 [lovely.toml](https://raw.githubusercontent.com/bitingass/balatro-seed-analyzer/main/mod/SeedHistory/lovely.toml)（在打开的页面按 `Ctrl + S` 保存，确保文件名是 `lovely.toml`）。
-   - 按快捷键 `Win + R`，输入 `%APPDATA%\Balatro` 后回车，打开游戏存档目录。
-   - 在该目录下依次进入或新建 `Mods\SeedHistory` 文件夹，将 `lovely.toml` 放进去，最终位置如下：
-     ```text
-     %APPDATA%\Balatro\Mods\SeedHistory\lovely.toml
-     ```
-3. **重启游戏**
-   - 重新打开 Balatro 即可生效。该补丁仅在本地读取对局状态和记录历史种子，不改动游戏玩法，也不会影响原版存档。
+2. **一键写入同步补丁并重启游戏**
+   - 直接打开 `BalatroAssistant.exe`，程序启动时会自动检测补丁状态；如未安装或有新版本，顶部会出现提示条，点击 **「一键安装补丁」**（或 **「一键更新补丁」**）即可自动写入 `%APPDATA%\Balatro\Mods\SeedHistory\lovely.toml`。
+   - 重启 Balatro 即可生效（补丁仅在本地读取对局状态与记录历史种子，不改动游戏玩法，也不影响原版存档）。
+
+> 也可以从 [Releases](https://github.com/bitingass/balatro-seed-analyzer/releases) 附件手动下载 `lovely.toml`，按 `Win + R` 输入 `%APPDATA%\Balatro` 打开存档目录后放入 `Mods\SeedHistory\lovely.toml`。
 
 ### 3. 界面操作说明
 
@@ -80,6 +76,7 @@
 │   ├── BalatroEngine.cs          # LuaJIT PRNG 复现、存档/快照读取、决策预测引擎
 │   ├── DrawPredictor.cs          # 盲注与补充包手牌/抽牌队列推演
 │   ├── MainWindow.cs             # WPF 界面、贴图裁剪与虚拟化时间线
+│   ├── ModInstaller.cs           # 内嵌 lovely.toml 检测与一键写入
 │   └── Program.cs                # 入口与 --verify 自检模式
 ├── mod/SeedHistory/lovely.toml   # Lovely 实时快照与种子历史补丁
 ├── data/gamedata.json            # 从游戏客户端提取的基础数据与中英文本地化
@@ -97,7 +94,7 @@
 bash scripts/build.sh
 ```
 
-脚本会通过 WSL 互操作调用 Windows `.NET Framework 4.8` 的 `csc.exe` 与 WPF 程序集，将 `data/gamedata.json` 嵌入程序集，并在全部回归测试通过后自动更新根目录的 `BalatroAssistant.exe`。
+脚本会通过 WSL 互操作调用 Windows `.NET Framework 4.8` 的 `csc.exe` 与 WPF 程序集，将 `data/gamedata.json` 与 `mod/SeedHistory/lovely.toml` 嵌入程序集，并在全部回归测试通过后自动更新根目录的 `BalatroAssistant.exe`。
 
 ### 提取游戏基础数据
 

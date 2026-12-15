@@ -230,6 +230,7 @@ namespace BalatroAssistant
         private readonly DecisionAnalyzer analyzer;
         private readonly SpriteAtlasManager sprites;
         private readonly string appDataDir;
+        private readonly string balatroExePath;
 
         private readonly DispatcherTimer pollTimer;
         private readonly DispatcherTimer searchDebounceTimer;
@@ -251,6 +252,7 @@ namespace BalatroAssistant
         private TextBox searchBox;
         private StackPanel mainContentStack;
         private StackPanel overviewStack;
+        private Border patchNoticeBar;
         private ScrollViewer timeline;
         private DecisionReport displayedReport;
         private List<AnteDecision> anteRows = new List<AnteDecision>();
@@ -271,6 +273,7 @@ namespace BalatroAssistant
             db = database;
             analyzer = new DecisionAnalyzer(db);
             appDataDir = balatroAppData;
+            balatroExePath = balatroExe;
             sprites = new SpriteAtlasManager(balatroExe);
 
             Title = "小丑牌决策助手";
@@ -289,6 +292,7 @@ namespace BalatroAssistant
             Top = Math.Max(20, (workArea.Height - Height) / 2);
 
             BuildShell();
+            RefreshPatchNotice(false, null);
             searchDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
             searchDebounceTimer.Tick += (s, e) =>
             {
@@ -417,6 +421,15 @@ namespace BalatroAssistant
             topBar.Child = topGrid;
             root.Children.Add(topBar);
 
+            patchNoticeBar = new Border
+            {
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                Padding = new Thickness(12, 6, 12, 6),
+                Visibility = Visibility.Collapsed
+            };
+            DockPanel.SetDock(patchNoticeBar, Dock.Top);
+            root.Children.Add(patchNoticeBar);
+
             overviewStack = new StackPanel { Margin = new Thickness(12, 8, 12, 0) };
             DockPanel.SetDock(overviewStack, Dock.Top);
             root.Children.Add(overviewStack);
@@ -446,6 +459,129 @@ namespace BalatroAssistant
             root.Children.Add(timeline);
 
             Content = root;
+        }
+
+        private void RefreshPatchNotice(bool justInstalled, string errorMsg)
+        {
+            var st = ModPatchInstaller.Inspect(appDataDir, balatroExePath);
+            bool missingLovely = st.GameDirFound && !st.LovelyDllDetected && !st.LiveStateExists;
+            bool needPatch = st.State == PatchInstallState.Missing || st.State == PatchInstallState.Outdated;
+
+            if (!justInstalled && string.IsNullOrEmpty(errorMsg) && !needPatch && !missingLovely)
+            {
+                patchNoticeBar.Visibility = Visibility.Collapsed;
+                return;
+            }
+            if (st.State == PatchInstallState.Unavailable && !missingLovely && string.IsNullOrEmpty(errorMsg))
+            {
+                patchNoticeBar.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(errorMsg))
+            {
+                patchNoticeBar.Background = BrushHex("#2B161A");
+                patchNoticeBar.BorderBrush = BrushHex("#7F1D1D");
+            }
+            else if (justInstalled)
+            {
+                patchNoticeBar.Background = BrushHex("#152D24");
+                patchNoticeBar.BorderBrush = BrushHex("#2E6B55");
+            }
+            else
+            {
+                patchNoticeBar.Background = BrushHex("#262013");
+                patchNoticeBar.BorderBrush = BrushHex("#6B5524");
+            }
+
+            var bar = new DockPanel();
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(actions, Dock.Right);
+
+            if (needPatch)
+            {
+                var btnInstall = MakeToolbarButton(
+                    st.State == PatchInstallState.Outdated ? "一键更新补丁" : "一键安装补丁",
+                    true);
+                btnInstall.Height = 24;
+                btnInstall.Margin = new Thickness(8, 0, 0, 0);
+                btnInstall.ToolTip = "写入到 " + st.TargetPath;
+                btnInstall.Click += (s, e) =>
+                {
+                    string err;
+                    bool ok = ModPatchInstaller.Install(appDataDir, out err);
+                    RefreshPatchNotice(ok, err);
+                };
+                actions.Children.Add(btnInstall);
+            }
+
+            if (missingLovely)
+            {
+                var btnLovely = MakeToolbarButton("下载 Lovely", false);
+                btnLovely.Height = 24;
+                btnLovely.Margin = new Thickness(6, 0, 0, 0);
+                btnLovely.ToolTip = ModPatchInstaller.LovelyReleasesUrl;
+                btnLovely.Click += (s, e) =>
+                {
+                    try { Process.Start(new ProcessStartInfo(ModPatchInstaller.LovelyReleasesUrl) { UseShellExecute = true }); }
+                    catch { }
+                };
+                actions.Children.Add(btnLovely);
+            }
+
+            var btnClose = MakeToolbarButton("×", false);
+            btnClose.Height = 24;
+            btnClose.Padding = new Thickness(7, 0, 7, 0);
+            btnClose.Margin = new Thickness(6, 0, 0, 0);
+            btnClose.ToolTip = "关闭提示";
+            btnClose.Click += (s, e) => patchNoticeBar.Visibility = Visibility.Collapsed;
+            actions.Children.Add(btnClose);
+
+            bar.Children.Add(actions);
+
+            string msg;
+            Brush msgFg;
+            if (!string.IsNullOrEmpty(errorMsg))
+            {
+                msg = "补丁写入失败: " + errorMsg;
+                msgFg = BrushHex("#FECACA");
+            }
+            else if (justInstalled)
+            {
+                msg = missingLovely
+                    ? "✅ 补丁已写入，安装 Lovely 后重启游戏生效"
+                    : "✅ 补丁已写入，重启 Balatro 生效";
+                msgFg = AccentGreen;
+            }
+            else if (st.State == PatchInstallState.Missing)
+            {
+                msg = missingLovely ? "未安装实时补丁与 Lovely" : "未安装实时同步补丁";
+                msgFg = BrushHex("#FDE68A");
+            }
+            else if (st.State == PatchInstallState.Outdated)
+            {
+                string ver = !string.IsNullOrEmpty(st.EmbeddedVersion) ? (" v" + st.EmbeddedVersion) : "";
+                msg = "实时补丁可更新" + ver;
+                msgFg = BrushHex("#FDE68A");
+            }
+            else
+            {
+                msg = "未检测到 Lovely（实时同步需要）";
+                msgFg = BrushHex("#FDE68A");
+            }
+
+            bar.Children.Add(new TextBlock
+            {
+                Text = msg,
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = msgFg,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            patchNoticeBar.Child = bar;
+            patchNoticeBar.Visibility = Visibility.Visible;
         }
 
         private void BeginMiddleDrag(object sender, MouseButtonEventArgs e)

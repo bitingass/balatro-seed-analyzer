@@ -25,7 +25,8 @@ done
 compile /target:winexe "/out:$stage\BalatroAssistant.exe" \
     /reference:System.Web.Extensions.dll /reference:System.Xaml.dll \
     "${references[@]}" '/resource:data\gamedata.json,gamedata.json' \
-    'desktop\Program.cs' 'desktop\MainWindow.cs' 'desktop\BalatroEngine.cs' 'desktop\DrawPredictor.cs'
+    '/resource:mod\SeedHistory\lovely.toml,lovely.toml' \
+    'desktop\Program.cs' 'desktop\MainWindow.cs' 'desktop\BalatroEngine.cs' 'desktop\DrawPredictor.cs' 'desktop\ModInstaller.cs'
 compile /target:exe "/out:$stage\DesktopTests.exe" \
     "/reference:$stage\BalatroAssistant.exe" 'tests\DesktopTests.cs'
 chmod +x "$stage/"*.exe

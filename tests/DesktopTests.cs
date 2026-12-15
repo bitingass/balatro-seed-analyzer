@@ -408,6 +408,56 @@ internal static class DesktopTests
               "Skipping Big at ante 49 lost the ante 50 shop");
     }
 
+    private static void ModPatch()
+    {
+        string patchText = ModPatchInstaller.LoadEmbeddedPatchText();
+        Check(!string.IsNullOrEmpty(patchText) && patchText.Contains("[manifest]"), "Embedded lovely.toml missing");
+        string ver = ModPatchInstaller.ParseVersion(patchText);
+        Check(!string.IsNullOrEmpty(ver), "Embedded lovely.toml version missing");
+
+        string appDir = Path.Combine(root, "patch-appdata");
+        string gameDir = Path.Combine(root, "patch-game");
+        string fakeExe = Path.Combine(gameDir, "Balatro.exe");
+        Directory.CreateDirectory(appDir);
+        Directory.CreateDirectory(gameDir);
+        File.WriteAllText(fakeExe, "exe");
+
+        var st = ModPatchInstaller.Inspect(appDir, fakeExe);
+        Check(st.State == PatchInstallState.Missing && st.GameDirFound && !st.LovelyDllDetected,
+              "Expected missing patch and missing Lovely DLL");
+
+        string err;
+        Check(ModPatchInstaller.Install(appDir, out err) && err == null, "Patch install failed: " + err);
+        string target = ModPatchInstaller.GetTargetPath(appDir);
+        Check(File.Exists(target), "Installed lovely.toml not created");
+        byte[] raw = File.ReadAllBytes(target);
+        Check(!(raw.Length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF),
+              "Installed lovely.toml must not contain UTF-8 BOM");
+
+        st = ModPatchInstaller.Inspect(appDir, fakeExe);
+        Check(st.State == PatchInstallState.UpToDate && st.InstalledVersion == ver,
+              "Expected up-to-date patch after install");
+
+        File.WriteAllText(target, "[manifest]\nversion = \"0.1.0\"\n", new UTF8Encoding(false));
+        st = ModPatchInstaller.Inspect(appDir, fakeExe);
+        Check(st.State == PatchInstallState.Outdated && st.InstalledVersion == "0.1.0",
+              "Expected outdated patch when content differs");
+
+        Check(ModPatchInstaller.Install(appDir, out err) && err == null, "Patch update failed: " + err);
+        File.WriteAllText(Path.Combine(gameDir, "winmm.dll"), "dll");
+        st = ModPatchInstaller.Inspect(appDir, fakeExe);
+        Check(st.State == PatchInstallState.UpToDate && st.LovelyDllDetected,
+              "Expected winmm.dll detection and up-to-date patch");
+
+        File.Delete(Path.Combine(gameDir, "winmm.dll"));
+        File.WriteAllText(Path.Combine(gameDir, "version.dll"), "dll");
+        st = ModPatchInstaller.Inspect(appDir, fakeExe);
+        Check(st.LovelyDllDetected, "Expected legacy version.dll detection");
+
+        st = ModPatchInstaller.Inspect(appDir, Path.Combine(root, "nonexistent", "Balatro.exe"));
+        Check(!st.GameDirFound && !st.LovelyDllDetected, "Missing game exe should set GameDirFound=false");
+    }
+
     public static int Main()
     {
         root = Path.Combine(Path.GetTempPath(), "balatro-tests-" + Guid.NewGuid().ToString("N"));
@@ -423,6 +473,7 @@ internal static class DesktopTests
             PackDraws();
             SkipPack();
             FullRange();
+            ModPatch();
             Console.WriteLine("Desktop tests passed ({0} checks)", checks);
             return 0;
         }
