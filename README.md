@@ -36,8 +36,6 @@
    - 纯离线写入，无需联网下载；若未自动定位到游戏目录，会弹窗让你选择一次 `Balatro.exe`。
 2. **重启 Balatro 即可生效**。补丁仅在本地读取对局状态与记录历史种子，不改动游戏玩法，也不影响原版存档。
 
-> 如需手动安装，也可从 [Releases](https://github.com/bitingass/balatro-seed-analyzer/releases) 附件单独下载 `lovely.toml`，放入 `%APPDATA%\Balatro\Mods\SeedHistory\lovely.toml`。
-
 ### 3. 界面操作说明
 
 | 操作 | 作用 |
