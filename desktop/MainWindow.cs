@@ -259,7 +259,11 @@ namespace BalatroAssistant
         private TextBlock statusDotText;
         private Button btnTopmost;
         private Button btnOpacity;
+        private Button btnDock;
         private Button btnBackToLive;
+        private WindowDocker docker;
+        private System.Windows.Forms.NotifyIcon trayIcon;
+        private double targetOpacity = 1.0;
         private ComboBox historyCombo;
         private TextBox searchBox;
         private StackPanel mainContentStack;
@@ -291,10 +295,10 @@ namespace BalatroAssistant
             Title = "小丑牌决策助手";
             var appIcon = LoadAppIcon();
             if (appIcon != null) Icon = appIcon;
-            Width = 700;
+            Width = 640;
             Height = Math.Min(960, SystemParameters.WorkArea.Height - 30);
-            MinWidth = 480;
-            MinHeight = 560;
+            MinWidth = 380;
+            MinHeight = 240;
             Background = BgDeep;
             Foreground = TextMain;
             FontFamily = new FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI");
@@ -307,6 +311,18 @@ namespace BalatroAssistant
 
             BuildShell();
             RefreshPatchNotice(false, null);
+
+            docker = new WindowDocker(
+                this,
+                UiPreferences.LoadDockMode(),
+                () => searchBox != null && searchBox.IsKeyboardFocusWithin,
+                () => patchNoticeBar != null && patchNoticeBar.Visibility == Visibility.Visible,
+                () => targetOpacity,
+                isOverlay => UpdateDockButtonVisual());
+            UpdateDockButtonVisual();
+            SetupTrayIcon();
+            Closed += (s, e) => DisposeTrayIcon();
+
             searchDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
             searchDebounceTimer.Tick += (s, e) =>
             {
@@ -339,7 +355,7 @@ namespace BalatroAssistant
             var rightControls = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(rightControls, Dock.Right);
             topGrid.SizeChanged += (s, e) =>
-                DockPanel.SetDock(rightControls, e.NewSize.Width < 620 ? Dock.Bottom : Dock.Right);
+                DockPanel.SetDock(rightControls, e.NewSize.Width < 560 ? Dock.Bottom : Dock.Right);
 
             btnBackToLive = MakeToolbarButton("🟢 实时", true);
             btnBackToLive.Visibility = Visibility.Collapsed;
@@ -357,7 +373,7 @@ namespace BalatroAssistant
 
             searchBox = new TextBox
             {
-                Width = 106,
+                Width = 92,
                 Height = 26,
                 Background = BgPanel,
                 Foreground = TextMain,
@@ -379,7 +395,7 @@ namespace BalatroAssistant
 
             historyCombo = new ComboBox
             {
-                Width = 104,
+                Width = 86,
                 Foreground = Brushes.Black,
                 Height = 26,
                 Margin = new Thickness(6, 0, 6, 0),
@@ -399,13 +415,27 @@ namespace BalatroAssistant
             };
             rightControls.Children.Add(historyCombo);
 
+            btnDock = MakeToolbarButton("▶ 靠右", true);
+            btnDock.ToolTip = "绑定游戏窗口：靠右 / 靠左 / 自由（全屏时按 Q 弹出或收起）";
+            btnDock.Margin = new Thickness(0, 0, 6, 0);
+            btnDock.Click += (s, e) =>
+            {
+                if (docker == null) return;
+                DockMode next = docker.Mode == DockMode.Right ? DockMode.Left
+                    : docker.Mode == DockMode.Left ? DockMode.Free : DockMode.Right;
+                docker.SetMode(next);
+                UpdateDockButtonVisual();
+            };
+            rightControls.Children.Add(btnDock);
+
             btnOpacity = MakeToolbarButton("100%", false);
             btnOpacity.ToolTip = "窗口透明度";
             btnOpacity.Margin = new Thickness(0, 0, 6, 0);
             btnOpacity.Click += (s, e) =>
             {
-                if (Opacity > 0.95) { Opacity = 0.86; btnOpacity.Content = "86%"; }
-                else { Opacity = 1.0; btnOpacity.Content = "100%"; }
+                if (targetOpacity > 0.95) { targetOpacity = 0.86; btnOpacity.Content = "86%"; }
+                else { targetOpacity = 1.0; btnOpacity.Content = "100%"; }
+                Opacity = targetOpacity;
             };
             rightControls.Children.Add(btnOpacity);
 
@@ -1870,6 +1900,95 @@ namespace BalatroAssistant
                 FontSize = 11.5,
                 Cursor = Cursors.Hand
             };
+        }
+
+        private void UpdateDockButtonVisual()
+        {
+            if (btnDock == null || docker == null) return;
+            string label = docker.Mode == DockMode.Right ? "▶ 靠右"
+                : docker.Mode == DockMode.Left ? "◀ 靠左" : "自由";
+            if (docker.IsOverlayMode && docker.Mode != DockMode.Free)
+                label += " · Q";
+            btnDock.Content = label;
+            btnDock.Background = docker.Mode != DockMode.Free ? BrushHex("#1E463A") : BgPanel;
+        }
+
+        private void SetupTrayIcon()
+        {
+            try
+            {
+                var asm = typeof(MainWindow).Assembly;
+                System.Drawing.Icon drawingIcon = null;
+                using (var stream = asm.GetManifestResourceStream("app.ico"))
+                {
+                    if (stream != null)
+                        drawingIcon = new System.Drawing.Icon(stream);
+                }
+
+                var menu = new System.Windows.Forms.ContextMenuStrip();
+                var itemToggle = new System.Windows.Forms.ToolStripMenuItem("显示 / 隐藏 (Q)");
+                itemToggle.Click += (s, e) => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (docker != null) docker.ToggleOverlayFromUser();
+                }));
+                var itemRight = new System.Windows.Forms.ToolStripMenuItem("靠右吸附");
+                itemRight.Click += (s, e) => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (docker != null) { docker.SetMode(DockMode.Right); UpdateDockButtonVisual(); }
+                }));
+                var itemLeft = new System.Windows.Forms.ToolStripMenuItem("靠左吸附");
+                itemLeft.Click += (s, e) => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (docker != null) { docker.SetMode(DockMode.Left); UpdateDockButtonVisual(); }
+                }));
+                var itemFree = new System.Windows.Forms.ToolStripMenuItem("自由窗口");
+                itemFree.Click += (s, e) => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (docker != null) { docker.SetMode(DockMode.Free); UpdateDockButtonVisual(); }
+                }));
+                var itemExit = new System.Windows.Forms.ToolStripMenuItem("退出");
+                itemExit.Click += (s, e) => Dispatcher.BeginInvoke(new Action(() => Close()));
+
+                menu.Items.Add(itemToggle);
+                menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+                menu.Items.Add(itemRight);
+                menu.Items.Add(itemLeft);
+                menu.Items.Add(itemFree);
+                menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+                menu.Items.Add(itemExit);
+
+                trayIcon = new System.Windows.Forms.NotifyIcon
+                {
+                    Icon = drawingIcon ?? System.Drawing.SystemIcons.Application,
+                    Text = "小丑牌决策助手（全屏按 Q 弹出/收起）",
+                    ContextMenuStrip = menu,
+                    Visible = true
+                };
+                trayIcon.MouseClick += (s, e) =>
+                {
+                    if (e.Button == System.Windows.Forms.MouseButtons.Left)
+                    {
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            if (docker != null) docker.ToggleOverlayFromUser();
+                        }));
+                    }
+                };
+            }
+            catch { }
+        }
+
+        private void DisposeTrayIcon()
+        {
+            if (trayIcon == null) return;
+            try
+            {
+                trayIcon.Visible = false;
+                if (trayIcon.Icon != null) trayIcon.Icon.Dispose();
+                trayIcon.Dispose();
+            }
+            catch { }
+            trayIcon = null;
         }
 
         private static ImageSource LoadAppIcon()

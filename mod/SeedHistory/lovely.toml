@@ -1,7 +1,18 @@
 [manifest]
-version = "1.3.1"
+version = "1.3.2"
 dump_lua = true
 priority = 0
+
+# 0. 将独占全屏 (exclusive) 升级为桌面无边框全屏 (desktop)，保证全屏模式下可秒切且支持悬浮助手叠加显示
+[[patches]]
+[patches.pattern]
+target = "functions/button_callbacks.lua"
+pattern = "fullscreentype = (G.SETTINGS.WINDOW.screenmode == 'Borderless' and 'desktop') or (G.SETTINGS.WINDOW.screenmode == 'Fullscreen' and 'exclusive') or nil,"
+position = "at"
+match_indent = true
+payload = '''
+fullscreentype = (G.SETTINGS.WINDOW.screenmode ~= 'Windowed' and 'desktop') or nil,
+'''
 
 # 1. 在 game.lua 注入全局种子历史日志与实时牌局状态导出函数
 [[patches]]

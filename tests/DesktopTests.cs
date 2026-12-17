@@ -482,6 +482,111 @@ internal static class DesktopTests
         }
     }
 
+    private static void WindowDock()
+    {
+        var mon = new PixelRect(0, 0, 2560, 1440);
+        var work = new PixelRect(0, 0, 2560, 1400);
+        var virt = mon;
+
+        // 1. Windowed right docking matches game top & height exactly
+        var game = new PixelRect(200, 120, 1480, 840); // 1280x720
+        var rRight = WindowDockMath.ComputeLayout(DockMode.Right, game, mon, work, virt, 640, 380, 240, false, true);
+        Check(rRight.ShouldDock && !rRight.IsFullscreenOverlay &&
+              rRight.TargetVisibleRect.Left == 1480 && rRight.TargetVisibleRect.Top == 120 &&
+              rRight.TargetVisibleRect.Width == 640 && rRight.TargetVisibleRect.Height == 720,
+              "Windowed right docking bounds mismatch");
+
+        // 2. Windowed left docking matches game top & height exactly
+        var gameMid = new PixelRect(700, 150, 1980, 950); // 1280x800
+        var rLeft = WindowDockMath.ComputeLayout(DockMode.Left, gameMid, mon, work, virt, 600, 380, 240, false, true);
+        Check(rLeft.ShouldDock && !rLeft.IsFullscreenOverlay &&
+              rLeft.TargetVisibleRect.Right == 700 && rLeft.TargetVisibleRect.Top == 150 &&
+              rLeft.TargetVisibleRect.Width == 600 && rLeft.TargetVisibleRect.Height == 800,
+              "Windowed left docking bounds mismatch");
+
+        // 3. Game window vertical resize scales assistant height to exact match
+        var gameResized = new PixelRect(200, 80, 1200, 1180); // height 1100
+        var rTall = WindowDockMath.ComputeLayout(DockMode.Right, gameResized, mon, work, virt, 640, 380, 240, false, true);
+        Check(rTall.TargetVisibleRect.Top == 80 && rTall.TargetVisibleRect.Height == 1100,
+              "Resized game window did not scale assistant to equal height");
+
+        // 4. Multi-monitor right docking extends onto second monitor smoothly
+        var dualVirt = new PixelRect(0, 0, 4480, 1440);
+        var gameNearEdge = new PixelRect(1400, 100, 2500, 900);
+        var rDual = WindowDockMath.ComputeLayout(DockMode.Right, gameNearEdge, mon, work, dualVirt, 640, 380, 240, false, true);
+        Check(rDual.TargetVisibleRect.Left == 2500 && rDual.TargetVisibleRect.Right == 3140,
+              "Multi-monitor docking clamped prematurely");
+
+        // 5. Single-monitor edge clamping keeps window on screen
+        var rClamp = WindowDockMath.ComputeLayout(DockMode.Right, gameNearEdge, mon, work, mon, 640, 380, 240, false, true);
+        Check(rClamp.TargetVisibleRect.Right == 2560 && rClamp.TargetVisibleRect.Width == 640,
+              "Single-monitor edge clamping failed");
+
+        // 6. Borderless/exclusive fullscreen switches to overlay mode along inner right/left edge
+        var fsRight = WindowDockMath.ComputeLayout(DockMode.Right, mon, mon, work, mon, 640, 380, 240, false, false);
+        Check(fsRight.ShouldDock && fsRight.IsFullscreenOverlay &&
+              fsRight.TargetVisibleRect.Right == 2560 && fsRight.TargetVisibleRect.Top == 0 &&
+              fsRight.TargetVisibleRect.Height == 1440 && fsRight.TargetVisibleRect.Width == 640,
+              "Fullscreen right overlay bounds mismatch");
+
+        var fsLeft = WindowDockMath.ComputeLayout(DockMode.Left, mon, mon, work, mon, 640, 380, 240, false, false);
+        Check(fsLeft.ShouldDock && fsLeft.IsFullscreenOverlay &&
+              fsLeft.TargetVisibleRect.Left == 0 && fsLeft.TargetVisibleRect.Top == 0 &&
+              fsLeft.TargetVisibleRect.Height == 1440 && fsLeft.TargetVisibleRect.Width == 640,
+              "Fullscreen left overlay bounds mismatch");
+
+        // 6b. Captionless fullscreen at non-native / DPI-scaled size must still detect overlay mode and dock to monitor
+        var scaledMon = new PixelRect(0, 0, 3584, 2016);
+        var scaledWork = new PixelRect(0, 0, 3584, 1950);
+        var scaledGame = new PixelRect(0, 0, 2560, 1440);
+        var fsScaled = WindowDockMath.ComputeLayout(DockMode.Right, scaledGame, scaledMon, scaledWork, scaledMon, 1120, 665, 420, false, false);
+        Check(fsScaled.ShouldDock && fsScaled.IsFullscreenOverlay &&
+              fsScaled.TargetVisibleRect.Right == 3584 && fsScaled.TargetVisibleRect.Height == 2016,
+              "Captionless fullscreen with DPI mismatch failed to enter overlay mode");
+
+        // 6c. SanitizeVisibleRect rejects mismatched DWM coordinate space and falls back to raw rect
+        var rawMismatch = new PixelRect(0, 0, 3584, 2016);
+        var extMismatch = new PixelRect(0, 0, 2560, 1440);
+        Check(WindowDockMath.SanitizeVisibleRect(rawMismatch, extMismatch).EqualsRect(rawMismatch),
+              "SanitizeVisibleRect did not reject mixed-DPI DWM rect");
+        var normalRaw = new PixelRect(100, 100, 740, 820);
+        var normalExt = new PixelRect(107, 100, 733, 813);
+        Check(WindowDockMath.SanitizeVisibleRect(normalRaw, normalExt).EqualsRect(normalExt),
+              "SanitizeVisibleRect rejected normal DWM shadow inset");
+
+        // 7. Maximized window also activates overlay mode
+        var maxMode = WindowDockMath.ComputeLayout(DockMode.Right, work, mon, work, mon, 640, 380, 240, true, true);
+        Check(maxMode.ShouldDock && maxMode.IsFullscreenOverlay, "Maximized window should use overlay mode");
+
+        // 8. Free mode disables docking
+        var freeRes = WindowDockMath.ComputeLayout(DockMode.Free, game, mon, work, mon, 640, 380, 240, false, true);
+        Check(!freeRes.ShouldDock && !freeRes.IsFullscreenOverlay, "Free mode should not dock");
+
+        // 9. Q hotkey guards & NVIDIA OpenGL +1px DWM composition nudge
+        Check(WindowDockMath.NeedsDwmCompositionNudge(mon, mon, false),
+              "Exact monitor-sized borderless OpenGL window must request +1px DWM nudge");
+        Check(!WindowDockMath.NeedsDwmCompositionNudge(new PixelRect(0, 0, 2560, 1441), mon, false),
+              "Already-nudged window must not re-nudge");
+        Check(!WindowDockMath.NeedsDwmCompositionNudge(game, mon, true),
+              "Captioned windowed game must not be nudged");
+
+        IntPtr hGame = new IntPtr(100), hSelf = new IntPtr(200), hOther = new IntPtr(300);
+        Check(WindowDockMath.ShouldToggleOverlayOnKey(DockMode.Right, WindowDockMath.VkQ, false, false, hGame, hGame, hSelf, false),
+              "Q should toggle when Balatro is foreground in docked mode");
+        Check(WindowDockMath.ShouldToggleOverlayOnKey(DockMode.Left, WindowDockMath.VkQ, false, false, hSelf, hGame, hSelf, false),
+              "Q should toggle when assistant is foreground without search focus");
+        Check(!WindowDockMath.ShouldToggleOverlayOnKey(DockMode.Right, WindowDockMath.VkQ, false, false, hSelf, hGame, hSelf, true),
+              "Q must not toggle while typing in search box");
+        Check(!WindowDockMath.ShouldToggleOverlayOnKey(DockMode.Right, WindowDockMath.VkQ, false, false, hOther, hGame, hSelf, false),
+              "Q must not toggle when another app is foreground");
+        Check(!WindowDockMath.ShouldToggleOverlayOnKey(DockMode.Free, WindowDockMath.VkQ, false, false, hGame, hGame, hSelf, false),
+              "Q must not toggle in Free mode");
+        Check(!WindowDockMath.ShouldToggleOverlayOnKey(DockMode.Right, WindowDockMath.VkQ, true, false, hGame, hGame, hSelf, false),
+              "Q key repeat must be ignored");
+        Check(!WindowDockMath.ShouldToggleOverlayOnKey(DockMode.Right, WindowDockMath.VkQ, false, true, hGame, hGame, hSelf, false),
+              "Q with Ctrl/Alt/Win modifiers must be ignored");
+    }
+
     public static int Main()
     {
         root = Path.Combine(Path.GetTempPath(), "balatro-tests-" + Guid.NewGuid().ToString("N"));
@@ -498,6 +603,7 @@ internal static class DesktopTests
             SkipPack();
             FullRange();
             ModPatch();
+            WindowDock();
             Console.WriteLine("Desktop tests passed ({0} checks)", checks);
             return 0;
         }

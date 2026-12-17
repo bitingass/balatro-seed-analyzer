@@ -6,13 +6,29 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
 
 namespace BalatroAssistant
 {
     public static class Program
     {
         [DllImport("user32.dll")]
+        private static extern bool SetProcessDpiAwarenessContext(IntPtr dpiContext);
+
+        [DllImport("user32.dll")]
         private static extern bool SetProcessDPIAware();
+
+        private static void EnableDpiAwareness()
+        {
+            try
+            {
+                // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+                if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return;
+            }
+            catch { }
+            try { SetProcessDPIAware(); } catch { }
+        }
 
         private static string LoadEmbeddedGameDataJson()
         {
@@ -37,7 +53,8 @@ namespace BalatroAssistant
         [STAThread]
         public static void Main(string[] args)
         {
-            try { SetProcessDPIAware(); } catch { }
+            EnableDpiAwareness();
+            RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
 
             string json = LoadEmbeddedGameDataJson();
             var db = GameDatabase.LoadFromJson(json);

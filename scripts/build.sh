@@ -27,11 +27,12 @@ compile /target:winexe "/out:$stage\BalatroAssistant.exe" \
     '/win32manifest:desktop\app.manifest' \
     /reference:System.Web.Extensions.dll /reference:System.Xaml.dll \
     /reference:System.IO.Compression.dll \
+    /reference:System.Drawing.dll /reference:System.Windows.Forms.dll \
     "${references[@]}" '/resource:data\gamedata.json,gamedata.json' \
     '/resource:desktop\app.ico,app.ico' \
     '/resource:mod\SeedHistory\lovely.toml,lovely.toml' \
     '/resource:vendor\lovely\lovely-x86_64-pc-windows-msvc.zip,lovely-win.zip' \
-    'desktop\AssemblyInfo.cs' 'desktop\Program.cs' 'desktop\MainWindow.cs' 'desktop\BalatroEngine.cs' 'desktop\DrawPredictor.cs' 'desktop\ModInstaller.cs'
+    'desktop\AssemblyInfo.cs' 'desktop\Program.cs' 'desktop\MainWindow.cs' 'desktop\BalatroEngine.cs' 'desktop\DrawPredictor.cs' 'desktop\ModInstaller.cs' 'desktop\WindowDocker.cs'
 compile /target:exe "/out:$stage\DesktopTests.exe" \
     "/reference:$stage\BalatroAssistant.exe" 'tests\DesktopTests.cs'
 chmod +x "$stage/"*.exe
