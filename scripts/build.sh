@@ -30,6 +30,7 @@ compile /target:winexe "/out:$stage\BalatroAssistant.exe" \
     /reference:System.Drawing.dll /reference:System.Windows.Forms.dll \
     "${references[@]}" '/resource:data\gamedata.json,gamedata.json' \
     '/resource:desktop\app.ico,app.ico' \
+    '/resource:LICENSE,LICENSE' '/resource:vendor\lovely\LICENSE,lovely-LICENSE' \
     '/resource:mod\SeedHistory\lovely.toml,lovely.toml' \
     '/resource:vendor\lovely\lovely-x86_64-pc-windows-msvc.zip,lovely-win.zip' \
     'desktop\AssemblyInfo.cs' 'desktop\Program.cs' 'desktop\MainWindow.cs' 'desktop\BalatroEngine.cs' 'desktop\DrawPredictor.cs' 'desktop\ModInstaller.cs' 'desktop\WindowDocker.cs'

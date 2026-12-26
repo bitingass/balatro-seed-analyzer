@@ -25,7 +25,7 @@
 前往 [Releases](https://github.com/bitingass/balatro-seed-analyzer/releases) 下载 `BalatroAssistant.exe` 双击运行即可。
 
 - 程序会自动查找 Steam 中的 Balatro 游戏目录并加载原版高清卡图（也可以直接放在 `Balatro.exe` 同目录）。
-- 首次从 GitHub 下载运行如弹出 Windows「未知发布者」安全提示，点 **「更多信息 → 仍要运行」**（或右键文件 → 属性 → 勾选 **解除锁定**）即可；未购买商业 CA 代码签名证书的开源桌面程序都会出现此提示。
+- 首次从 GitHub 下载运行如弹出 Windows「未知发布者」安全提示，点 **「更多信息 → 仍要运行」**（或右键文件 → 属性 → 勾选 **解除锁定**）即可；未签名的桌面程序可能出现此提示。
 
 ### 2. 一键开启实时同步与历史记录（推荐）
 
@@ -114,6 +114,12 @@ python3 scripts/extract_gamedata.py --exe <Balatro.exe路径> --output data/game
 
 - `BALATRO_APPDATA`：指定 Balatro 存档目录（默认 `%APPDATA%\Balatro`）
 - `BALATRO_EXE`：指定 `Balatro.exe` 路径（用于读取内置原版贴图与安装 Lovely）
+
+## 许可证
+
+本项目的原创代码和文档采用 [MIT + No Capture 1.1（MITNC-1.1）](LICENSE)。除许可证第 2 条界定的特定 AI 机构及相关方外，其他用户可按条款使用、修改、分发和商用。
+
+该许可不涵盖 Balatro 的游戏素材、从游戏中提取的 [数据与本地化文本](data/gamedata.json) 或第三方组件。构建脚本会将本项目和 Lovely 的许可证分别作为 `LICENSE` 和 `lovely-LICENSE` 资源嵌入 EXE。
 
 ### 第三方组件许可
 
